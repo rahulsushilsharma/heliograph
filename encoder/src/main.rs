@@ -207,7 +207,7 @@ fn size_caps(size: &str) -> Result<String> {
     let (width, height) = size.split_once('x').ok_or("size is not WIDTHxHEIGHT")?;
     let (width, height): (u32, u32) = (width.parse()?, height.parse()?);
     // The range of the H.264 encoder. Chroma is subsampled, so sizes are even.
-    let valid = |n: u32| (128..=4096).contains(&n) && n % 2 == 0;
+    let valid = |n: u32| (128..=4096).contains(&n) && n.is_multiple_of(2);
     if !valid(width) || !valid(height) {
         return Err(format!("unsupported size {size}").into());
     }
