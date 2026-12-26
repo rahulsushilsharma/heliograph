@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Heliograph">
+<rect width="512" height="512" rx="112" fill="#10203A"/>
+<g transform="translate(256 260)"><rect x="-160" y="-142" width="320" height="228" rx="26" fill="none" stroke="#F6EFE0" stroke-width="24"/>
+<path d="M-188 134H188" stroke="#F6EFE0" stroke-width="28" stroke-linecap="round"/>
+<g transform="translate(0 74)"><path d="M-72 0A72 72 0 0 1 72 0Z" fill="#FFB52E"/><path d="M99.2 -32.2L124.5 -40.5M61.3 -84.4h.01M0.0 -104.3L0.0 -130.9M-61.3 -84.4h.01M-99.2 -32.2L-124.5 -40.5" stroke="#FFB52E" stroke-width="19" stroke-linecap="round" fill="none"/></g></g>
+</svg>

@@ -1,4 +1,4 @@
-# Heliograph
+# ![Heliograph](assets/header.svg)
 
 A small Rust host that turns a Linux laptop's screen into a wireless mirrored or extra display, viewed and controlled from a browser.
 
