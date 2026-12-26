@@ -101,7 +101,7 @@ fn certificate(ip: IpAddr) -> Result<Vec<u8>, Error> {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?).join(".local/share"),
     };
-    let dir = data.join("lightweight-workspace");
+    let dir = data.join("heliograph");
     let path = dir.join(format!("{ip}.pem"));
     match std::fs::metadata(&path) {
         Ok(file) if file.modified()?.elapsed().is_ok_and(|age| age < 300 * DAY) => {
@@ -114,7 +114,7 @@ fn certificate(ip: IpAddr) -> Result<Vec<u8>, Error> {
     let mut params = rcgen::CertificateParams::new([ip.to_string()])?;
     params
         .distinguished_name
-        .push(rcgen::DnType::CommonName, "lightweight-workspace");
+        .push(rcgen::DnType::CommonName, "heliograph");
     params.not_before = (SystemTime::now() - DAY).into();
     // Apple devices reject certificates valid for more than 398 days.
     params.not_after = (SystemTime::now() + 396 * DAY).into();

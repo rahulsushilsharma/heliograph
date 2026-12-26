@@ -1,4 +1,4 @@
-# lightweight-workspace *(working name)*
+# Heliograph
 
 A small Rust host that turns a Linux laptop's screen into a wireless mirrored or extra display, viewed and controlled from a browser.
 
@@ -11,10 +11,10 @@ Mirrors a monitor on GNOME Wayland, or adds a 1920x1080 virtual one, and streams
 **Data saver** shows 30 frames per second instead of up to 60, which eases the work for the viewing device.
 
 ```sh
-cargo build --release                                    # see Building
-./target/release/lightweight-workspace                   # see below, then open the printed URL
-./target/release/lightweight-workspace --extend          # extra virtual display instead of a mirror
-./target/release/lightweight-workspace --test-pattern    # moving ball, no dialog
+cargo build --release                         # see Building
+./target/release/heliograph                   # see below, then open the printed URL
+./target/release/heliograph --extend          # extra virtual display instead of a mirror
+./target/release/heliograph --test-pattern    # moving ball, no dialog
 ```
 
 In the GNOME dialog, pick the monitor to mirror and switch on **Allow Remote Interaction** before approving. Without that switch the display is view only.
@@ -23,7 +23,7 @@ On the other device, open the printed `https://` URL and accept the certificate 
 
 `--no-pairing` skips the code. Anyone on the same network can then see the screen, and control it if remote interaction is on. Use it only for testing on a network you trust.
 
-The key and certificate are kept in `~/.local/share/lightweight-workspace/`.
+The key and certificate are kept in `~/.local/share/heliograph/`.
 
 Needs GStreamer with the `pipewiresrc` and `vah264enc` elements, and a GPU with VA-API H.264 encoding.
 
@@ -35,7 +35,7 @@ Needs Rust 1.92 or newer, and the GStreamer headers:
 sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
 ```
 
-This builds two programs that must stay in the same folder. `lightweight-workspace` talks to the network. It starts `lightweight-workspace-encoder`, which captures and encodes the screen.
+This builds two programs that must stay in the same folder. `heliograph` talks to the network. It starts `heliograph-encoder`, which captures and encodes the screen.
 
 ## Next steps
 

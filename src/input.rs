@@ -64,7 +64,7 @@ impl Remote {
     pub async fn run(self, mut inputs: mpsc::UnboundedReceiver<Input>) -> Result<(), reis::Error> {
         let context = ei::Context::new(self.socket)?;
         let (connection, mut events) = context
-            .handshake_tokio("lightweight-workspace", ei::handshake::ContextType::Sender)
+            .handshake_tokio("heliograph", ei::handshake::ContextType::Sender)
             .await?;
         let mut held = HashSet::new();
         let mut devices = Devices::default();

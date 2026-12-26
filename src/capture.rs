@@ -121,7 +121,7 @@ impl Source {
 
     /// Starts an encoder.
     pub async fn start(&self) -> Result<Encoder, Box<dyn std::error::Error + Send + Sync>> {
-        let program = std::env::current_exe()?.with_file_name("lightweight-workspace-encoder");
+        let program = std::env::current_exe()?.with_file_name("heliograph-encoder");
         let mut command = Command::new(&program);
         let size = format!("{WIDTH}x{HEIGHT}");
         // Stays open until the child has started.

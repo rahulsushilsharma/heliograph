@@ -986,6 +986,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "heliograph"
+version = "0.1.0"
+dependencies = [
+ "ashpd",
+ "axum",
+ "futures-util",
+ "getrandom 0.3.4",
+ "rcgen",
+ "reis",
+ "ring",
+ "rustix",
+ "str0m",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "heliograph-encoder"
+version = "0.1.0"
+dependencies = [
+ "gstreamer",
+ "gstreamer-app",
+]
+
+[[package]]
 name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1188,31 +1213,6 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
-
-[[package]]
-name = "lightweight-workspace"
-version = "0.1.0"
-dependencies = [
- "ashpd",
- "axum",
- "futures-util",
- "getrandom 0.3.4",
- "rcgen",
- "reis",
- "ring",
- "rustix",
- "str0m",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "lightweight-workspace-encoder"
-version = "0.1.0"
-dependencies = [
- "gstreamer",
- "gstreamer-app",
-]
 
 [[package]]
 name = "linux-raw-sys"

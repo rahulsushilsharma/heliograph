@@ -49,10 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "--test-pattern" => kind = None,
             "--no-pairing" => no_pairing = true,
             _ => {
-                return Err(
-                    "usage: lightweight-workspace [--extend | --test-pattern] [--no-pairing]"
-                        .into(),
-                );
+                return Err("usage: heliograph [--extend | --test-pattern] [--no-pairing]".into());
             }
         }
     }

@@ -1,4 +1,4 @@
-//! Captures and encodes the screen for `lightweight-workspace`. It is a separate program so that
+//! Captures and encodes the screen for `heliograph`. It is a separate program so that
 //! GStreamer and the drivers it loads stay out of the process that talks to the network.
 //!
 //! Arguments: `test WIDTHxHEIGHT PATTERN`, or `pipewire FD NODE [WIDTHxHEIGHT]`. The size sets the
