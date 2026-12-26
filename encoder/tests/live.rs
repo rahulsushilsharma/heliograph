@@ -109,13 +109,12 @@ fn obeys_commands_while_streaming() {
 fn sends_one_frame_per_request() {
     let mut encoder = Encoder::start();
     encoder.frame();
-    encoder.send("frame");
+    encoder.frame();
     std::thread::sleep(std::time::Duration::from_millis(500));
     drop(encoder.child.stdin.take());
     let mut rest = Vec::new();
     encoder.out.read_to_end(&mut rest).unwrap();
-    let len = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
-    assert_eq!(rest.len(), 4 + len, "more than the one frame asked for");
+    assert!(rest.is_empty(), "more than the frames asked for");
 }
 
 #[test]
