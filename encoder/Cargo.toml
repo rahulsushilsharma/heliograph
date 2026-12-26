@@ -2,6 +2,7 @@
 name = "heliograph-encoder"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 gstreamer = "0.25"

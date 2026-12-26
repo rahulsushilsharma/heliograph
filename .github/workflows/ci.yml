@@ -52,7 +52,7 @@ jobs:
         run: |
           name=heliograph-linux-x86_64
           mkdir "$name"
-          cp target/release/heliograph target/release/heliograph-encoder README.md "$name"
+          cp target/release/heliograph target/release/heliograph-encoder README.md LICENSE "$name"
           tar czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v7

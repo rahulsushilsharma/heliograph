@@ -76,3 +76,7 @@ Report security problems privately through the **Security** tab on GitHub, not i
 cargo test --workspace                       # everything, encoding on the CPU
 GPU=1 cargo test -p heliograph-encoder       # the encoder tests on the GPU
 ```
+
+## License
+
+[MIT](LICENSE)
