@@ -1,0 +1,191 @@
+//! Captures and encodes the screen for `lightweight-workspace`. It is a separate program so that
+//! GStreamer and the drivers it loads stay out of the process that talks to the network.
+//!
+//! Arguments: `test WIDTHxHEIGHT PATTERN`, or `pipewire FD NODE [WIDTHxHEIGHT]`. The size sets the
+//! resolution of a virtual monitor.
+//!
+//! Standard output carries H.264 frames, each after its length as a big endian u32.
+//! Standard input takes one command per line, and its end stops the program:
+//! - `frame`: encode the newest picture, or the next one if that was sent already
+//! - `keyframe`
+//! - `bitrate KBPS`
+//! - `scale WIDTHxHEIGHT`, or `scale native`
+#![forbid(unsafe_code)]
+
+use std::error::Error;
+use std::io::{self, BufRead, Write};
+use std::process::exit;
+use std::sync::{Arc, Condvar, Mutex};
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_app::AppSink;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+const SCALED: &str = "video/x-raw(memory:VAMemory),format=NV12";
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let source = match args[..] {
+        ["test", size, pattern @ ("ball" | "snow")] => format!(
+            "videotestsrc is-live=true pattern={pattern} ! video/x-raw,{},framerate=60/1",
+            size_caps(size)?
+        ),
+        ["pipewire", fd, node] => pipewire(fd.parse()?, node.parse()?, ""),
+        ["pipewire", fd, node, size] => pipewire(
+            fd.parse()?,
+            node.parse()?,
+            &format!("{},", size_caps(size)?),
+        ),
+        _ => {
+            return Err(
+                "usage: test WIDTHxHEIGHT ball|snow | pipewire FD NODE [WIDTHxHEIGHT]".into(),
+            );
+        }
+    };
+    gst::init()?;
+    let pipeline = gst::parse::launch(&format!(
+        "{source} ! queue name=gate leaky=downstream max-size-buffers=1 \
+         ! vapostproc ! capsfilter name=scale caps={SCALED} \
+         ! vah264enc name=encoder key-int-max=1024 ref-frames=1 target-usage=7 bitrate=15000 \
+         ! video/x-h264,profile=constrained-baseline \
+         ! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream,alignment=au \
+         ! appsink name=out sync=false max-buffers=1"
+    ))?
+    .downcast::<gst::Pipeline>()
+    .map_err(|_| "not a pipeline")?;
+    let out = pipeline
+        .by_name("out")
+        .and_downcast::<AppSink>()
+        .ok_or("no output")?;
+
+    let gate = Arc::new(Gate::default());
+    gate.install(&pipeline.by_name("gate").ok_or("no gate")?)?;
+
+    let bus = pipeline.bus().ok_or("no bus")?;
+    std::thread::spawn(move || {
+        for message in bus.iter_timed(gst::ClockTime::NONE) {
+            if let gst::MessageView::Error(e) = message.view() {
+                eprintln!("encoder: {} ({:?})", e.error(), e.debug());
+                exit(1);
+            }
+        }
+    });
+    let commands = pipeline.clone();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines() {
+            if let Err(e) = line
+                .map_err(Into::into)
+                .and_then(|l| run(&commands, &gate, &l))
+            {
+                eprintln!("encoder: {e}");
+                exit(1);
+            }
+        }
+        exit(0);
+    });
+
+    pipeline.set_state(gst::State::Playing)?;
+    let mut stdout = io::stdout().lock();
+    while let Ok(sample) = out.pull_sample() {
+        let frame = sample
+            .buffer()
+            .ok_or("sample without data")?
+            .map_readable()?;
+        stdout.write_all(&u32::try_from(frame.len())?.to_be_bytes())?;
+        stdout.write_all(&frame)?;
+        stdout.flush()?;
+    }
+    Err("the video source ended".into())
+}
+
+/// Lets one picture through to the encoder per request. Holding pictures back after encoding would
+/// make them old, and dropping them there would break the video.
+#[derive(Default)]
+struct Gate {
+    state: Mutex<GateState>,
+    asked: Condvar,
+}
+
+#[derive(Default)]
+struct GateState {
+    asked: bool,
+    newest: Option<gst::Buffer>,
+}
+
+impl Gate {
+    fn install(self: &Arc<Self>, queue: &gst::Element) -> Result<()> {
+        let gate = self.clone();
+        let pad = queue.static_pad("sink").ok_or("no sink pad")?;
+        pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            gate.state.lock().unwrap().newest = info.buffer().cloned();
+            gst::PadProbeReturn::Ok
+        });
+        let gate = self.clone();
+        let pad = queue.static_pad("src").ok_or("no source pad")?;
+        pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            let mut state = gate.state.lock().unwrap();
+            // Already sent in place of an older one.
+            if state.newest.is_none() {
+                return gst::PadProbeReturn::Drop;
+            }
+            state = gate.asked.wait_while(state, |s| !s.asked).unwrap();
+            state.asked = false;
+            if let (Some(newest), Some(buffer)) = (state.newest.take(), info.buffer_mut()) {
+                *buffer = newest;
+            }
+            gst::PadProbeReturn::Ok
+        });
+        Ok(())
+    }
+
+    fn ask(&self) {
+        self.state.lock().unwrap().asked = true;
+        self.asked.notify_one();
+    }
+}
+
+/// DMABuf keeps frames on the GPU. The copy through main memory only reached 36 to 40 fps at
+/// 2560x1080, so it is the fallback. `keepalive-time` resends an unchanged screen.
+fn pipewire(fd: i32, node: u32, size: &str) -> String {
+    format!(
+        "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=500 \
+         ! video/x-raw(memory:DMABuf),{size}max-framerate=60/1;video/x-raw,{size}max-framerate=60/1"
+    )
+}
+
+fn size_caps(size: &str) -> Result<String> {
+    let (width, height) = size.split_once('x').ok_or("size is not WIDTHxHEIGHT")?;
+    let (width, height): (u32, u32) = (width.parse()?, height.parse()?);
+    // The range of the H.264 encoder. Chroma is subsampled, so sizes are even.
+    let valid = |n: u32| (128..=4096).contains(&n) && n % 2 == 0;
+    if !valid(width) || !valid(height) {
+        return Err(format!("unsupported size {size}").into());
+    }
+    Ok(format!("width={width},height={height}"))
+}
+
+fn run(pipeline: &gst::Pipeline, gate: &Gate, command: &str) -> Result<()> {
+    let element = |name| pipeline.by_name(name).ok_or("missing element");
+    match command.split(' ').collect::<Vec<_>>()[..] {
+        ["frame"] => gate.ask(),
+        ["keyframe"] => {
+            let request = gst::Structure::builder("GstForceKeyUnit")
+                .field("all-headers", true)
+                .build();
+            element("out")?.send_event(gst::event::CustomUpstream::new(request));
+        }
+        ["bitrate", kbps] => element("encoder")?.set_property("bitrate", kbps.parse::<u32>()?),
+        ["scale", size] => {
+            let caps = match size {
+                "native" => SCALED.to_owned(),
+                size => format!("{SCALED},{}", size_caps(size)?),
+            };
+            element("scale")?.set_property("caps", caps.parse::<gst::Caps>()?);
+        }
+        _ => return Err(format!("unknown command {command}").into()),
+    }
+    Ok(())
+}

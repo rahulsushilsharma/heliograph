@@ -1,0 +1,8 @@
+[package]
+name = "lightweight-workspace-encoder"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gstreamer = "0.25"
+gstreamer-app = "0.25"
