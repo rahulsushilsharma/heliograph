@@ -1,0 +1,207 @@
+#![forbid(unsafe_code)]
+
+mod capture;
+mod https;
+mod input;
+mod pairing;
+mod viewer;
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{RawQuery, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use tokio::net::UdpSocket;
+use tokio::sync::{Mutex, mpsc};
+use tokio::task::JoinHandle;
+
+use capture::{Screen, Source};
+use input::Input;
+use pairing::Pairing;
+use viewer::Viewer;
+
+const PORT: u16 = 8471;
+const PAIR_PAGE: &str = include_str!("pair.html");
+
+struct App {
+    ip: IpAddr,
+    /// The viewer page.
+    page: String,
+    pairing: Pairing,
+    /// Lets every device in without a code.
+    no_pairing: bool,
+    source: Arc<Source>,
+    input: mpsc::UnboundedSender<Input>,
+    /// The page that watches, by the ID it chose.
+    viewer: Mutex<Option<(String, JoinHandle<()>)>>,
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut kind = Some(Screen::Mirror);
+    let mut no_pairing = false;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--extend" => kind = Some(Screen::Extend),
+            "--test-pattern" => kind = None,
+            "--no-pairing" => no_pairing = true,
+            _ => {
+                return Err(
+                    "usage: lightweight-workspace [--extend | --test-pattern] [--no-pairing]"
+                        .into(),
+                );
+            }
+        }
+    }
+    let (source, remote) = match kind {
+        Some(kind) => {
+            println!(
+                "Approve the screen in the GNOME dialog. For mouse and keyboard, also switch on \"Allow Remote Interaction\"."
+            );
+            Source::desktop(kind).await?
+        }
+        None => (Source::TestPattern, None),
+    };
+    let mut page = include_str!("viewer.html").to_owned();
+    if remote.is_none() {
+        println!("View only: no mouse or keyboard access.");
+        page = page.replace("data-input=\"yes\"", "data-input=\"no\"");
+    }
+    let source = Arc::new(source);
+    str0m::crypto::from_feature_flags().install_process_default();
+
+    let ip = local_ip().await;
+    let (listener, fingerprint) = https::Listener::bind(SocketAddr::new(ip, PORT)).await?;
+    let (input, inputs) = mpsc::unbounded_channel();
+    let app = Arc::new(App {
+        ip,
+        page,
+        pairing: Pairing::new(),
+        no_pairing,
+        source: source.clone(),
+        input,
+        viewer: Mutex::new(None),
+    });
+    println!("Open https://{ip}:{PORT} on a device in the same network.");
+    println!("Certificate SHA-256: {fingerprint}");
+    if no_pairing {
+        println!("WARNING: pairing is off. Anyone on this network can open this screen.");
+    } else {
+        println!("Pairing code: {}", app.pairing.code());
+    }
+    let app = Router::new()
+        .route("/", get(index))
+        .route("/pair", post(pair))
+        .route("/connect", post(connect))
+        .with_state(app);
+    tokio::select! {
+        served = axum::serve(listener, app).into_future() => served?,
+        ended = async {
+            match remote {
+                Some(remote) => remote.run(inputs).await,
+                None => std::future::pending().await,
+            }
+        } => {
+            ended?;
+            return Err("GNOME closed the input connection".into());
+        }
+        closed = source.closed() => {
+            closed?;
+            return Err("GNOME ended the screen sharing session".into());
+        }
+    }
+    Ok(())
+}
+
+fn is_paired(app: &App, headers: &HeaderMap) -> bool {
+    if app.no_pairing {
+        return true;
+    }
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|cookies| cookies.to_str().ok())
+        .any(|cookies| app.pairing.is_paired(cookies))
+}
+
+async fn index(State(app): State<Arc<App>>, headers: HeaderMap) -> Html<String> {
+    Html(if is_paired(&app, &headers) {
+        app.page.clone()
+    } else {
+        PAIR_PAGE.to_owned()
+    })
+}
+
+/// Takes the pairing form. A browser sends it as `code=...`.
+async fn pair(State(app): State<Arc<App>>, form: String) -> Response {
+    let code = form.strip_prefix("code=").unwrap_or_default();
+    let Some(cookie) = app.pairing.redeem(code) else {
+        let error = r#"<p role="alert">Wrong code. Codes work once, so check for a newer one.</p>"#;
+        let page = PAIR_PAGE.replace("<!--error-->", error);
+        return (StatusCode::FORBIDDEN, Html(page)).into_response();
+    };
+    println!(
+        "Device paired. Code for another device: {}",
+        app.pairing.code()
+    );
+    ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response()
+}
+
+/// Swaps an SDP offer for an answer. A new viewer replaces the current one, but a page that only
+/// reconnects does not, or two open pages would keep taking the screen from each other.
+/// The query is the page's ID, plus `&retry` when it reconnects.
+async fn connect(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+    offer: String,
+) -> Result<String, (StatusCode, String)> {
+    if !is_paired(&app, &headers) {
+        return Err((StatusCode::UNAUTHORIZED, "reload to pair again".into()));
+    }
+    let query = query.unwrap_or_default();
+    let (id, retry) = match query.strip_suffix("&retry") {
+        Some(id) => (id, true),
+        None => (query.as_str(), false),
+    };
+    let (viewer, answer) = Viewer::accept(app.ip, &offer)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let mut current = app.viewer.lock().await;
+    let taken = current
+        .as_ref()
+        .is_some_and(|(other, task)| other != id && !task.is_finished());
+    if retry && taken {
+        return Err((StatusCode::CONFLICT, "another device is watching".into()));
+    }
+    if let Some((_, old)) = current.take() {
+        old.abort();
+        let _ = old.await;
+    }
+    let encoder = app
+        .source
+        .start()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let input = app.input.clone();
+    let task = tokio::spawn(async move {
+        if let Err(e) = viewer.run(encoder, input).await {
+            eprintln!("viewer stopped: {e}");
+        }
+    });
+    *current = Some((id.to_owned(), task));
+    Ok(answer)
+}
+
+/// The address on the default route's network. Connecting a UDP socket sends nothing.
+async fn local_ip() -> IpAddr {
+    let route = async {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
+        socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).await?;
+        socket.local_addr()
+    };
+    route.await.map_or(Ipv4Addr::LOCALHOST.into(), |a| a.ip())
+}

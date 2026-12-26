@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-input="yes">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Remote display</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; font: 16px system-ui; }
+  video { display: block; width: 100vw; height: 100vh; object-fit: contain; touch-action: none; }
+  video.control { cursor: none; }
+  p { position: fixed; bottom: 16px; left: 50%; translate: -50%; margin: 0; padding: 8px 12px; background: #000; pointer-events: none; }
+  nav { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 8px; }
+  button { padding: 8px 12px; border: 1px solid #fff; background: #000; color: #fff; font: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { background: #fff; color: #000; }
+  :fullscreen nav { display: none; }
+</style>
+<video autoplay muted playsinline aria-label="Remote display"></video>
+<p role="status">Connecting</p>
+<nav>
+  <button type="button" id="saver" title="30 frames per second. Less work for this device and the network.">Data saver</button>
+  <button type="button" id="full" hidden>Full screen</button>
+</nav>
+<script type="module">
+  const status = document.querySelector("p");
+  const video = document.querySelector("video");
+  const canControl = document.documentElement.dataset.input === "yes"; // Set by main.rs.
+  const id = crypto.randomUUID();
+  let pc;
+  let channel;
+
+  async function connect(retry) {
+    const { receiver } = (window.pc = pc = new RTCPeerConnection()).addTransceiver("video", { direction: "recvonly" });
+    receiver.jitterBufferTarget = 0;
+    channel = pc.createDataChannel("input");
+    channel.onopen = sendSaver;
+    pc.ontrack = (e) => { video.srcObject = new MediaStream([e.track]); };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        status.textContent = canControl ? "Click to control" : "View only: remote interaction was not allowed";
+        status.hidden = control;
+      }
+      if (["disconnected", "failed"].includes(pc.connectionState)) reconnect("Connection lost. Reconnecting.");
+    };
+    try {
+      await pc.setLocalDescription();
+      const res = await fetch(`/connect?${id}${retry ? "&retry" : ""}`, { method: "POST", body: pc.localDescription.sdp, signal: AbortSignal.timeout(10000) });
+      if (res.status === 401) return location.reload(); // Shows the pairing page.
+      const body = await res.text();
+      if (res.status === 409) {
+        setControl(false);
+        status.textContent = "Another device took over. Reload to take it back.";
+        return;
+      }
+      if (!res.ok) throw new Error(body);
+      await pc.setRemoteDescription({ type: "answer", sdp: body });
+    } catch (e) {
+      reconnect(`Could not connect: ${e.message}. Trying again.`);
+    }
+  }
+  // Keeps control and full screen. The host has released all held keys.
+  function reconnect(text) {
+    pc.close();
+    held = 0;
+    status.textContent = text;
+    status.hidden = false;
+    setTimeout(connect, 1000, true);
+  }
+  addEventListener("pagehide", () => pc.close());
+
+  // Message layout is documented by Input::parse in input.rs.
+  const send = (...bytes) => { if (channel.readyState === "open") channel.send(new Uint8Array(bytes)); };
+  const u16 = (n) => [(n >> 8) & 255, n & 255];
+
+  // Off until the first click: on the host's own screen, the pointer would jump away on hover.
+  let control = false;
+  let held = 0;
+  function setControl(on) {
+    if (control && !on) send(4);
+    held = 0;
+    control = on;
+    video.classList.toggle("control", on);
+    status.hidden = on;
+  }
+  addEventListener("blur", () => setControl(false));
+
+  // Browsers only hand over Alt+Tab, the Windows key and Escape in full screen with the keyboard locked.
+  const button = document.querySelector("#full");
+  button.hidden = !document.fullscreenEnabled;
+  button.addEventListener("click", async () => {
+    try {
+      await document.documentElement.requestFullscreen();
+    } catch (e) {
+      status.textContent = `Full screen failed: ${e.message}`;
+      status.hidden = false;
+      return;
+    }
+    const locked = await navigator.keyboard?.lock().then(() => true, () => false);
+    if (!canControl || channel.readyState !== "open") return;
+    setControl(true);
+    if (locked) return;
+    status.textContent = "This browser keeps Alt+Tab for itself. Chrome and Edge can send it.";
+    status.hidden = false;
+    setTimeout(() => { status.textContent = "Click to control"; status.hidden = control; }, 5000);
+  });
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) setControl(false); });
+
+  function move(e) {
+    const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+    const at = (pos, box, size) => {
+      const fraction = (pos - (box - size * scale) / 2) / (size * scale);
+      return u16(Math.round(Math.min(1, Math.max(0, fraction)) * 65535));
+    };
+    send(0, ...at(e.offsetX, video.clientWidth, video.videoWidth), ...at(e.offsetY, video.clientHeight, video.videoHeight));
+  }
+  // Compares button state on every event, because a second mouse button only fires pointermove.
+  function pointer(e) {
+    if (!control || !e.isPrimary) return;
+    if (e.type === "pointerdown") video.setPointerCapture(e.pointerId);
+    move(e);
+    [[1, 0], [4, 1], [2, 2], [8, 3], [16, 4]].forEach(([mask, button]) => {
+      if ((held ^ e.buttons) & mask) send(2, button, e.buttons & mask ? 1 : 0);
+    });
+    held = e.buttons;
+  }
+  for (const type of ["pointerdown", "pointermove", "pointerup"]) video.addEventListener(type, pointer);
+  video.addEventListener("pointercancel", () => { if (control) send(4); held = 0; });
+  video.addEventListener("click", () => { if (canControl && !control && channel.readyState === "open") setControl(true); });
+  video.addEventListener("contextmenu", (e) => e.preventDefault());
+  video.addEventListener("wheel", (e) => {
+    if (!control) return;
+    e.preventDefault();
+    const pixels = (d) => u16(Math.round(Math.max(-32768, Math.min(32767, d * (e.deltaMode ? 40 : 1)))));
+    send(1, ...pixels(e.deltaX), ...pixels(e.deltaY));
+  }, { passive: false });
+
+  const saver = document.querySelector("#saver");
+  const sendSaver = () => send(5, saver.ariaPressed === "true" ? 1 : 0); // Read by viewer.rs.
+  saver.ariaPressed = localStorage.saver === "true";
+  saver.addEventListener("click", () => {
+    saver.ariaPressed = localStorage.saver = saver.ariaPressed !== "true";
+    sendSaver();
+  });
+
+  // KeyboardEvent.code in order of Linux key codes from 1. "-" is a gap.
+  const codes = `Escape Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal Backspace
+    Tab KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Enter
+    ControlLeft KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote Backquote
+    ShiftLeft Backslash KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash ShiftRight NumpadMultiply
+    AltLeft Space CapsLock F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 NumLock ScrollLock
+    Numpad7 Numpad8 Numpad9 NumpadSubtract Numpad4 Numpad5 Numpad6 NumpadAdd Numpad1 Numpad2 Numpad3 Numpad0 NumpadDecimal
+    - - IntlBackslash F11 F12 IntlRo - - Convert KanaMode NonConvert -
+    NumpadEnter ControlRight NumpadDivide PrintScreen AltRight - Home ArrowUp PageUp ArrowLeft ArrowRight End ArrowDown PageDown Insert Delete
+    - AudioVolumeMute AudioVolumeDown AudioVolumeUp - NumpadEqual - Pause - - - - IntlYen MetaLeft MetaRight ContextMenu`.split(/\s+/);
+  const key = (down) => (e) => {
+    const code = codes.indexOf(e.code) + 1;
+    if (!control || !code) return;
+    e.preventDefault();
+    if (!e.repeat) send(3, code, down);
+  };
+  addEventListener("keydown", key(1));
+  addEventListener("keyup", key(0));
+
+  connect(false);
+</script>
+</html>
