@@ -1,4 +1,4 @@
-//! Drives the real program with its test pattern. Needs a GPU with VA-API H.264 encoding.
+//! Drives the real program with its test pattern, on the CPU. Set `GPU=1` to test the GPU instead.
 
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -11,6 +11,7 @@ struct Encoder {
 impl Encoder {
     fn start() -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_heliograph-encoder"))
+            .args(std::env::var_os("GPU").is_none().then_some("software"))
             .args(["test", "640x360", "snow"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -79,7 +80,12 @@ fn obeys_commands_while_streaming() {
     let (delay, _) = encoder.keyframe();
     assert!(delay < 10, "keyframe came {delay} frames late");
 
-    for kbps in [20_000, 8_000] {
+    // The CPU encoder cannot squeeze noise below 27 Mbit/s.
+    let rates = match std::env::var_os("GPU") {
+        Some(_) => [20_000, 8_000],
+        None => [60_000, 40_000],
+    };
+    for kbps in rates {
         encoder.send(&format!("bitrate {kbps}"));
         encoder.bytes(30);
         // 60 frames last one second.

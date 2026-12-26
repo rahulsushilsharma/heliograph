@@ -119,10 +119,16 @@ impl Source {
         }
     }
 
-    /// Starts an encoder.
-    pub async fn start(&self) -> Result<Encoder, Box<dyn std::error::Error + Send + Sync>> {
+    /// Starts an encoder, on the CPU if `software` is set or the GPU has none.
+    pub async fn start(
+        &self,
+        software: bool,
+    ) -> Result<Encoder, Box<dyn std::error::Error + Send + Sync>> {
         let program = std::env::current_exe()?.with_file_name("heliograph-encoder");
         let mut command = Command::new(&program);
+        if software {
+            command.arg("software");
+        }
         let size = format!("{WIDTH}x{HEIGHT}");
         // Stays open until the child has started.
         let mut _screen = None;

@@ -24,6 +24,8 @@ use pairing::Pairing;
 use viewer::Viewer;
 
 const PORT: u16 = 8471;
+const USAGE: &str =
+    "usage: heliograph [--extend | --test-pattern] [--software] [--port PORT] [--no-pairing]";
 const PAIR_PAGE: &str = include_str!("pair.html");
 
 struct App {
@@ -33,6 +35,8 @@ struct App {
     pairing: Pairing,
     /// Lets every device in without a code.
     no_pairing: bool,
+    /// Encodes on the CPU even if the GPU can.
+    software: bool,
     source: Arc<Source>,
     input: mpsc::UnboundedSender<Input>,
     /// The page that watches, by the ID it chose.
@@ -43,14 +47,17 @@ struct App {
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut kind = Some(Screen::Mirror);
     let mut no_pairing = false;
-    for arg in std::env::args().skip(1) {
+    let mut software = false;
+    let mut port = PORT;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--extend" => kind = Some(Screen::Extend),
             "--test-pattern" => kind = None,
             "--no-pairing" => no_pairing = true,
-            _ => {
-                return Err("usage: heliograph [--extend | --test-pattern] [--no-pairing]".into());
-            }
+            "--software" => software = true,
+            "--port" => port = args.next().and_then(|p| p.parse().ok()).ok_or(USAGE)?,
+            _ => return Err(USAGE.into()),
         }
     }
     let (source, remote) = match kind {
@@ -71,18 +78,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     str0m::crypto::from_feature_flags().install_process_default();
 
     let ip = local_ip().await;
-    let (listener, fingerprint) = https::Listener::bind(SocketAddr::new(ip, PORT)).await?;
+    let (listener, fingerprint) = https::Listener::bind(SocketAddr::new(ip, port)).await?;
     let (input, inputs) = mpsc::unbounded_channel();
     let app = Arc::new(App {
         ip,
         page,
         pairing: Pairing::new(),
         no_pairing,
+        software,
         source: source.clone(),
         input,
         viewer: Mutex::new(None),
     });
-    println!("Open https://{ip}:{PORT} on a device in the same network.");
+    println!("Open https://{ip}:{port} on a device in the same network.");
     println!("Certificate SHA-256: {fingerprint}");
     if no_pairing {
         println!("WARNING: pairing is off. Anyone on this network can open this screen.");
@@ -180,7 +188,7 @@ async fn connect(
     }
     let encoder = app
         .source
-        .start()
+        .start(app.software)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let input = app.input.clone();
@@ -224,6 +232,7 @@ mod tests {
             page: "viewer".into(),
             pairing: Pairing::new(),
             no_pairing: false,
+            software: false,
             source: Arc::new(Source::TestPattern),
             input: mpsc::unbounded_channel().0,
             viewer: Mutex::new(None),

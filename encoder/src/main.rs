@@ -2,7 +2,8 @@
 //! GStreamer and the drivers it loads stay out of the process that talks to the network.
 //!
 //! Arguments: `test WIDTHxHEIGHT PATTERN`, or `pipewire FD NODE [WIDTHxHEIGHT]`. The size sets the
-//! resolution of a virtual monitor.
+//! resolution of a virtual monitor. A leading `software` encodes on the CPU, which also happens when
+//! the GPU cannot.
 //!
 //! Standard output carries H.264 frames, each after its length as a big endian u32.
 //! Standard input takes one command per line, and its end stops the program:
@@ -24,7 +25,47 @@ use gstreamer_app::AppSink;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const SCALED: &str = "video/x-raw(memory:VAMemory),format=NV12";
+/// How the picture gets scaled and encoded.
+struct Codec {
+    gpu: bool,
+    /// What the encoder takes.
+    input: &'static str,
+    /// How many of the encoder's bitrate units make a kbit/s.
+    kbps: u32,
+}
+
+const GPU: Codec = Codec {
+    gpu: true,
+    input: "video/x-raw(memory:VAMemory),format=NV12",
+    kbps: 1,
+};
+const CPU: Codec = Codec {
+    gpu: false,
+    input: "video/x-raw,format=I420",
+    kbps: 1000,
+};
+
+impl Codec {
+    fn pipeline(&self) -> String {
+        let Self { input, kbps, .. } = self;
+        let bitrate = 15_000 * kbps;
+        if self.gpu {
+            return format!(
+                "vapostproc ! capsfilter name=scale caps={input} \
+                 ! vah264enc name=encoder key-int-max=1024 ref-frames=1 target-usage=7 bitrate={bitrate}"
+            );
+        }
+        // Half the cores, so the desktop stays usable. No frame skipping, because the host waits for
+        // the frame it asked for. No `usage-type=screen`: in fast motion it made every picture a
+        // keyframe, at several times the bitrate.
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
+        format!(
+            "videoconvertscale n-threads={threads} ! capsfilter name=scale caps={input} \
+             ! openh264enc name=encoder rate-control=bitrate complexity=low gop-size=0 \
+             scene-change-detection=false enable-frame-skip=false multi-thread={threads} bitrate={bitrate}"
+        )
+    }
+}
 
 /// How long a still picture is encoded at full rate. Each pass makes it sharper: a new page of text
 /// at 2560x1080 needs 1 second at 15 Mbit/s, and 4 at 2.5 Mbit/s, to be easy to read.
@@ -37,13 +78,26 @@ const IDLE: Duration = Duration::from_millis(500);
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let source = match args[..] {
+    let (software, args) = match args[..] {
+        ["software", ref rest @ ..] => (true, rest),
+        ref all => (false, all),
+    };
+    gst::init()?;
+    // GStreamer only lists this encoder if the GPU has one.
+    let codec = if !software && gst::ElementFactory::find("vah264enc").is_some() {
+        &GPU
+    } else {
+        eprintln!("Encoding on the CPU. This is slower than a GPU with VA-API H.264 encoding.");
+        &CPU
+    };
+    let source = match *args {
         ["test", size, pattern @ ("ball" | "snow")] => format!(
             "videotestsrc is-live=true pattern={pattern} ! video/x-raw,{},framerate=60/1",
             size_caps(size)?
         ),
-        ["pipewire", fd, node] => pipewire(fd.parse()?, node.parse()?, ""),
+        ["pipewire", fd, node] => pipewire(codec, fd.parse()?, node.parse()?, ""),
         ["pipewire", fd, node, size] => pipewire(
+            codec,
             fd.parse()?,
             node.parse()?,
             &format!("{},", size_caps(size)?),
@@ -54,14 +108,13 @@ fn main() -> Result<()> {
             );
         }
     };
-    gst::init()?;
     let pipeline = gst::parse::launch(&format!(
         "{source} ! queue name=gate leaky=downstream max-size-buffers=1 \
-         ! vapostproc ! capsfilter name=scale caps={SCALED} \
-         ! vah264enc name=encoder key-int-max=1024 ref-frames=1 target-usage=7 bitrate=15000 \
+         ! {} \
          ! video/x-h264,profile=constrained-baseline \
          ! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream,alignment=au \
-         ! appsink name=out sync=false max-buffers=1"
+         ! appsink name=out sync=false max-buffers=1",
+        codec.pipeline()
     ))?
     .downcast::<gst::Pipeline>()
     .map_err(|_| "not a pipeline")?;
@@ -87,7 +140,7 @@ fn main() -> Result<()> {
         for line in io::stdin().lock().lines() {
             if let Err(e) = line
                 .map_err(Into::into)
-                .and_then(|l| run(&commands, &gate, &l))
+                .and_then(|l| run(&commands, codec, &gate, &l))
             {
                 eprintln!("encoder: {e}");
                 exit(1);
@@ -196,10 +249,15 @@ impl Gate {
 /// DMABuf keeps frames on the GPU. The copy through main memory only reached 36 to 40 fps at
 /// 2560x1080, so it is the fallback. `keepalive-time` resends an unchanged screen,
 /// and `Still` thins that out.
-fn pipewire(fd: i32, node: u32, size: &str) -> String {
+fn pipewire(codec: &Codec, fd: i32, node: u32, size: &str) -> String {
+    let gpu = if codec.gpu {
+        format!("video/x-raw(memory:DMABuf),{size}max-framerate=60/1;")
+    } else {
+        String::new()
+    };
     format!(
         "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=16 \
-         ! video/x-raw(memory:DMABuf),{size}max-framerate=60/1;video/x-raw,{size}max-framerate=60/1"
+         ! {gpu}video/x-raw,{size}max-framerate=60/1"
     )
 }
 
@@ -214,7 +272,7 @@ fn size_caps(size: &str) -> Result<String> {
     Ok(format!("width={width},height={height}"))
 }
 
-fn run(pipeline: &gst::Pipeline, gate: &Gate, command: &str) -> Result<()> {
+fn run(pipeline: &gst::Pipeline, codec: &Codec, gate: &Gate, command: &str) -> Result<()> {
     let element = |name| pipeline.by_name(name).ok_or("missing element");
     match command.split(' ').collect::<Vec<_>>()[..] {
         ["frame"] => gate.ask(),
@@ -224,11 +282,12 @@ fn run(pipeline: &gst::Pipeline, gate: &Gate, command: &str) -> Result<()> {
                 .build();
             element("out")?.send_event(gst::event::CustomUpstream::new(request));
         }
-        ["bitrate", kbps] => element("encoder")?.set_property("bitrate", kbps.parse::<u32>()?),
+        ["bitrate", kbps] => element("encoder")?
+            .set_property("bitrate", kbps.parse::<u32>()?.saturating_mul(codec.kbps)),
         ["scale", size] => {
             let caps = match size {
-                "native" => SCALED.to_owned(),
-                size => format!("{SCALED},{}", size_caps(size)?),
+                "native" => codec.input.to_owned(),
+                size => format!("{},{}", codec.input, size_caps(size)?),
             };
             element("scale")?.set_property("caps", caps.parse::<gst::Caps>()?);
         }
