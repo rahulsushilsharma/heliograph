@@ -1,51 +1,78 @@
 # ![Heliograph](assets/header.svg)
 
-A small Rust host that turns a Linux laptop's screen into a wireless mirrored or extra display, viewed and controlled from a browser.
+Use any device with a browser as a wireless screen for your Linux laptop, and control the laptop from it. The other device needs no app. Heliograph is a small Rust program that streams over your own network, with no account and no cloud.
 
-## Prototype
+- Mirrors a monitor, or adds a virtual one as extra space.
+- Sends mouse, keyboard and touch back to the laptop.
+- H.264 at up to 60 frames per second, encoded on the GPU, or on the CPU if the GPU cannot.
+- Follows the speed of your Wi-Fi, reconnects by itself, and sharpens text as soon as the picture stands still.
+- Encrypted, with one-time pairing codes.
 
-Mirrors a monitor on GNOME Wayland, or adds a 1920x1080 virtual one, and streams it over HTTPS to a browser on another device in the same network. Click the picture to send mouse and keyboard input; switching to another window stops it.
+**Early version.** It is tested on one laptop (Ubuntu 26.04, GNOME 50, AMD graphics) with Chrome on Windows as the viewer. There is no sound, clipboard or file transfer yet. See [PLAN.md](PLAN.md).
 
-**Full screen** also sends system keys such as Alt+Tab and the Windows key, in Chrome and Edge. Hold Esc to leave. Windows never hands over Ctrl+Alt+Del or Win+L.
+## Requirements
 
-**Data saver** shows 30 frames per second instead of up to 60, which eases the work for the viewing device.
+- GNOME on Wayland. Other desktops and X11 do not work yet.
+- GStreamer 1.28 is what it is tested with. On Ubuntu 26.04:
 
 ```sh
-cargo build --release                         # see Building
-./target/release/heliograph                   # see below, then open the printed URL
-./target/release/heliograph --extend          # extra virtual display instead of a mirror
-./target/release/heliograph --test-pattern    # moving ball, no dialog
+sudo apt install gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-plugins-extra
 ```
 
-In the GNOME dialog, pick the monitor to mirror and switch on **Allow Remote Interaction** before approving. Without that switch the display is view only.
+The last package holds the VA-API encoder for the GPU. Without it, or without a GPU that can encode H.264, Heliograph uses the CPU.
 
-On the other device, open the printed `https://` URL and accept the certificate warning once. The certificate is self-signed, so do this on a network you trust, or compare its SHA-256 fingerprint with the one in the terminal first. Then type the pairing code. A code works once, and pairing lasts until the host stops.
+## Build
 
-`--no-pairing` skips the code. Anyone on the same network can then see the screen, and control it if remote interaction is on. Use it only for testing on a network you trust.
-
-The key and certificate are kept in `~/.local/share/heliograph/`.
-
-Needs GStreamer with the `pipewiresrc` and `vah264enc` elements, and a GPU with VA-API H.264 encoding.
-
-### Building
-
-Needs Rust 1.92 or newer, and the GStreamer headers:
+Needs Rust from [rustup](https://rustup.rs), which picks the right version by itself, and the GStreamer headers:
 
 ```sh
 sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+cargo build --release
 ```
 
 This builds two programs that must stay in the same folder. `heliograph` talks to the network. It starts `heliograph-encoder`, which captures and encodes the screen.
 
-### Testing
+## Use
 
 ```sh
-cargo test --workspace          # everything, needs a GPU with VA-API H.264 encoding
-cargo test --workspace --bins   # without the GPU tests, as CI runs it
+./target/release/heliograph
 ```
 
-Pushing a tag such as `v0.1.0`, equal to the version in `Cargo.toml`, publishes a release with both programs.
+1. In the GNOME dialog, pick the monitor and switch on **Allow Remote Interaction**. Without that switch the display is view only.
+2. On the other device, in the same network, open the printed `https://` address.
+3. Accept the certificate warning. See [Security](#security) for why it appears.
+4. Type the pairing code, then click the picture to take control. Switching to another window gives control back.
 
-## Next steps
+**Full screen** also sends system keys such as Alt+Tab and the Windows key, in Chrome and Edge. Hold Esc to leave. Windows never hands over Ctrl+Alt+Del or Win+L.
 
-See [PLAN.md](PLAN.md).
+**Data saver** shows 30 frames per second instead of up to 60.
+
+One device can watch at a time. A new one takes over.
+
+| Option | Effect |
+|---|---|
+| `--extend` | Adds a 1920x1080 virtual display instead of mirroring |
+| `--software` | Encodes on the CPU, for when the GPU driver misbehaves |
+| `--port PORT` | Uses another port than 8471 |
+| `--test-pattern` | Streams a moving ball, without asking GNOME for the screen |
+| `--no-pairing` | Lets everyone on the network in. Only for testing |
+
+If the page does not open or stays on "Connecting", check the laptop's firewall. The page uses TCP port 8471, and the video a random UDP port.
+
+## Security
+
+A paired device can see your screen and, if you allowed it, type on your laptop. So use Heliograph only on networks you trust.
+
+- The certificate is self-signed, because no authority signs one for a private address. To rule out someone in between, compare the SHA-256 fingerprint in the browser with the one in the terminal before you accept it.
+- A pairing code works once. Pairing lasts until Heliograph stops.
+- The key and certificate are kept in `~/.local/share/heliograph/`.
+- All code that faces the network is Rust, apart from the cryptography in `ring`. GStreamer, which is C, runs in the separate encoder program.
+
+Report security problems privately through the **Security** tab on GitHub, not in a public issue.
+
+## Test
+
+```sh
+cargo test --workspace                       # everything, encoding on the CPU
+GPU=1 cargo test -p heliograph-encoder       # the encoder tests on the GPU
+```
