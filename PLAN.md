@@ -4,7 +4,7 @@
 
 ## Phases, each tested on a Windows device before the next
 1. **Foundation.** *(Done 2026-12-25.)* Replace `gst-launch` with a small helper process of our own, so bitrate, size and monitor can change while streaming. GStreamer's C code stays out of the network process.
-2. **Smooth on weak Wi-Fi.** *(Bitrate, pacing and reconnect built 2026-12-26, not yet tested on the Windows device. The rest is open.)* Bitrate that follows the network, paced sending, automatic reconnect, H.265 with H.264 and software fallback, 120 fps, "best quality" and "data saver" modes, sharp text once motion stops.
+2. **Smooth on weak Wi-Fi.** *(Bitrate, pacing, reconnect and sharp text built 2026-12-26, not yet tested on the Windows device. The rest is open.)* Bitrate that follows the network, paced sending, automatic reconnect, H.265 with H.264 and software fallback, 120 fps, "best quality" and "data saver" modes, sharp text once motion stops.
 3. **Sound.** Stereo Opus, with a mute button.
 4. **Clipboard and files.** Text, images and rich text both ways. Files and folders by drag and drop, with progress.
 5. **Displays.** Switch monitors live, match the viewer's screen size, and remember GNOME's approval.

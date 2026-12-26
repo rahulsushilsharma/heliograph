@@ -16,6 +16,7 @@ use std::error::Error;
 use std::io::{self, BufRead, Write};
 use std::process::exit;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -24,6 +25,14 @@ use gstreamer_app::AppSink;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const SCALED: &str = "video/x-raw(memory:VAMemory),format=NV12";
+
+/// How long a still picture is encoded at full rate. Each pass makes it sharper: a new page of text
+/// at 2560x1080 needs 1 second at 15 Mbit/s, and 4 at 2.5 Mbit/s, to be easy to read.
+const SHARPEN: Duration = Duration::from_secs(4);
+/// Until then the screen counts as moving, and a repeat would only delay the next picture.
+const SETTLE: Duration = Duration::from_millis(50);
+/// The pace after sharpening.
+const IDLE: Duration = Duration::from_millis(500);
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -113,6 +122,35 @@ struct Gate {
 struct GateState {
     asked: bool,
     newest: Option<gst::Buffer>,
+    still: Still,
+}
+
+/// Tells which repeats of a still picture are worth encoding.
+#[derive(Default)]
+struct Still {
+    /// Address of the picture. The source keeps its last one, so a new picture has another address.
+    picture: usize,
+    /// When this picture first came, and when it was last let through.
+    times: Option<(Instant, Instant)>,
+}
+
+impl Still {
+    fn wanted(&mut self, picture: usize, now: Instant) -> bool {
+        match &mut self.times {
+            Some((first, last)) if self.picture == picture => {
+                let wanted = (SETTLE..SHARPEN).contains(&(now - *first)) || now - *last >= IDLE;
+                if wanted {
+                    *last = now;
+                }
+                wanted
+            }
+            times => {
+                *times = Some((now, now));
+                self.picture = picture;
+                true
+            }
+        }
+    }
 }
 
 impl Gate {
@@ -120,7 +158,15 @@ impl Gate {
         let gate = self.clone();
         let pad = queue.static_pad("sink").ok_or("no sink pad")?;
         pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
-            gate.state.lock().unwrap().newest = info.buffer().cloned();
+            let mut state = gate.state.lock().unwrap();
+            let picture = info
+                .buffer()
+                .filter(|b| b.n_memory() > 0)
+                .map_or(0, |b| b.peek_memory(0).as_ptr() as usize);
+            if !state.still.wanted(picture, Instant::now()) {
+                return gst::PadProbeReturn::Drop;
+            }
+            state.newest = info.buffer().cloned();
             gst::PadProbeReturn::Ok
         });
         let gate = self.clone();
@@ -148,10 +194,11 @@ impl Gate {
 }
 
 /// DMABuf keeps frames on the GPU. The copy through main memory only reached 36 to 40 fps at
-/// 2560x1080, so it is the fallback. `keepalive-time` resends an unchanged screen.
+/// 2560x1080, so it is the fallback. `keepalive-time` resends an unchanged screen,
+/// and `Still` thins that out.
 fn pipewire(fd: i32, node: u32, size: &str) -> String {
     format!(
-        "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=500 \
+        "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=16 \
          ! video/x-raw(memory:DMABuf),{size}max-framerate=60/1;video/x-raw,{size}max-framerate=60/1"
     )
 }
@@ -188,4 +235,24 @@ fn run(pipeline: &gst::Pipeline, gate: &Gate, command: &str) -> Result<()> {
         _ => return Err(format!("unknown command {command}").into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sharpens_a_still_picture_then_slows_down() {
+        let start = Instant::now();
+        let mut still = Still::default();
+        let mut passes = |picture, from: u64, to: u64| {
+            (from..to)
+                .step_by(20)
+                .filter(|&ms| still.wanted(picture, start + Duration::from_millis(ms)))
+                .count()
+        };
+        assert_eq!(passes(1, 0, 4_000), 198);
+        assert_eq!(passes(1, 4_000, 6_000), 4);
+        assert_eq!(passes(2, 6_000, 7_000), 48, "a new picture starts over");
+    }
 }
