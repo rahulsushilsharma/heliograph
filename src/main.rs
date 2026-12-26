@@ -202,3 +202,54 @@ async fn local_ip() -> IpAddr {
     };
     route.await.map_or(Ipv4Addr::LOCALHOST.into(), |a| a.ip())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn offer(app: &Arc<App>, headers: HeaderMap) -> StatusCode {
+        let result = connect(
+            State(app.clone()),
+            headers,
+            RawQuery(None),
+            "bad offer".into(),
+        );
+        result.await.unwrap_err().0
+    }
+
+    #[tokio::test]
+    async fn only_paired_devices_get_in() {
+        let mut app = App {
+            ip: Ipv4Addr::LOCALHOST.into(),
+            page: "viewer".into(),
+            pairing: Pairing::new(),
+            no_pairing: false,
+            source: Arc::new(Source::TestPattern),
+            input: mpsc::unbounded_channel().0,
+            viewer: Mutex::new(None),
+        };
+        app.no_pairing = true;
+        assert!(is_paired(&app, &HeaderMap::new()));
+        app.no_pairing = false;
+        let app = Arc::new(app);
+
+        let stranger = HeaderMap::new();
+        assert_eq!(
+            index(State(app.clone()), stranger.clone()).await.0,
+            PAIR_PAGE
+        );
+        assert_eq!(offer(&app, stranger).await, StatusCode::UNAUTHORIZED);
+
+        let refused = pair(State(app.clone()), "code=wrong".into()).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert!(!refused.headers().contains_key(header::SET_COOKIE));
+
+        let accepted = pair(State(app.clone()), format!("code={}", app.pairing.code())).await;
+        let cookie = accepted.headers()[header::SET_COOKIE].to_str().unwrap();
+        let session = cookie.split(';').next().unwrap();
+        let paired = HeaderMap::from_iter([(header::COOKIE, session.parse().unwrap())]);
+        assert_eq!(index(State(app.clone()), paired.clone()).await.0, "viewer");
+        // Past the pairing check, so the broken offer itself is refused.
+        assert_eq!(offer(&app, paired).await, StatusCode::BAD_REQUEST);
+    }
+}
