@@ -37,6 +37,15 @@ sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
 
 This builds two programs that must stay in the same folder. `heliograph` talks to the network. It starts `heliograph-encoder`, which captures and encodes the screen.
 
+### Testing
+
+```sh
+cargo test --workspace          # everything, needs a GPU with VA-API H.264 encoding
+cargo test --workspace --bins   # without the GPU tests, as CI runs it
+```
+
+Pushing a tag such as `v0.1.0`, equal to the version in `Cargo.toml`, publishes a release with both programs.
+
 ## Next steps
 
 See [PLAN.md](PLAN.md).
