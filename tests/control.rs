@@ -2,11 +2,13 @@
 
 use std::io::{BufRead, BufReader, Lines};
 use std::net::TcpListener;
+use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
-fn start(port: u16) -> (Child, Lines<BufReader<ChildStdout>>) {
-    let data = std::env::temp_dir().join(format!("heliograph-test-{}", std::process::id()));
+/// The tests run at the same time, so each needs its own folder for the certificate.
+fn start(test: &str, port: u16) -> (Child, Lines<BufReader<ChildStdout>>) {
+    let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
     let mut host = Command::new(env!("CARGO_BIN_EXE_heliograph"))
         .args(["--control", "--test-pattern", "--port", &port.to_string()])
         .env("XDG_DATA_HOME", data)
@@ -33,7 +35,7 @@ fn exit_code(host: &mut Child) -> Option<i32> {
 #[test]
 fn reports_events_and_ends_with_its_input() {
     // Port 0 lets the system pick a free one.
-    let (mut host, mut events) = start(0);
+    let (mut host, mut events) = start("events", 0);
     let mut event = || events.next().unwrap().unwrap();
     assert_eq!(event(), "view-only");
     assert!(event().starts_with("address https://"));
@@ -48,7 +50,7 @@ fn reports_events_and_ends_with_its_input() {
 fn reports_a_busy_port_and_ends() {
     let taken = TcpListener::bind("0.0.0.0:0").unwrap();
     let port = taken.local_addr().unwrap().port();
-    let (mut host, events) = start(port);
+    let (mut host, events) = start("busy-port", port);
     let last = events.last().unwrap().unwrap();
     assert!(
         last.starts_with(&format!("error cannot use port {port}: ")),
