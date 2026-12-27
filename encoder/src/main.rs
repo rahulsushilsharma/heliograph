@@ -149,6 +149,11 @@ fn main() -> Result<()> {
         exit(0);
     });
 
+    if args.first() == Some(&"pipewire") {
+        // With a clock, the source holds a picture back until its timestamp. Sway's first one says
+        // 0 and the repeats say hours, so the second picture never came.
+        pipeline.use_clock(gst::Clock::NONE);
+    }
     pipeline.set_state(gst::State::Playing)?;
     let mut stdout = io::stdout().lock();
     while let Ok(sample) = out.pull_sample() {
@@ -223,6 +228,7 @@ impl Gate {
             gst::PadProbeReturn::Ok
         });
         let gate = self.clone();
+        let began = Instant::now();
         let pad = queue.static_pad("src").ok_or("no source pad")?;
         pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
             let mut state = gate.state.lock().unwrap();
@@ -232,7 +238,12 @@ impl Gate {
             }
             state = gate.asked.wait_while(state, |s| !s.asked).unwrap();
             state.asked = false;
-            if let (Some(newest), Some(buffer)) = (state.newest.take(), info.buffer_mut()) {
+            if let (Some(mut newest), Some(buffer)) = (state.newest.take(), info.buffer_mut()) {
+                // The encoder needs times that only go up. Those of a screen do not always.
+                let time = gst::ClockTime::try_from(began.elapsed()).ok();
+                let picture = newest.make_mut();
+                picture.set_pts(time);
+                picture.set_dts(None);
                 *buffer = newest;
             }
             gst::PadProbeReturn::Ok
@@ -250,14 +261,24 @@ impl Gate {
 /// 2560x1080, so it is the fallback. `keepalive-time` resends an unchanged screen,
 /// and `Still` thins that out.
 fn pipewire(codec: &Codec, fd: i32, node: u32, size: &str) -> String {
-    let gpu = if codec.gpu {
-        format!("video/x-raw(memory:DMABuf),{size}max-framerate=60/1;")
-    } else {
-        String::new()
-    };
+    // In order of preference. GNOME makes a virtual display in the first size asked for, KDE has
+    // fixed the size by then. Sway offers no more than the refresh rate of the monitor.
+    let mut limits = vec![
+        format!(",{size}max-framerate=60/1"),
+        ",max-framerate=60/1".into(),
+        String::new(),
+    ];
+    limits.dedup();
+    let mut caps = Vec::new();
+    for limit in limits {
+        if codec.gpu {
+            caps.push(format!("video/x-raw(memory:DMABuf){limit}"));
+        }
+        caps.push(format!("video/x-raw{limit}"));
+    }
     format!(
-        "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=16 \
-         ! {gpu}video/x-raw,{size}max-framerate=60/1"
+        "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=16 ! {}",
+        caps.join(";")
     )
 }
 
