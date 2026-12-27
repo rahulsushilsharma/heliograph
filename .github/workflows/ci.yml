@@ -40,7 +40,8 @@ jobs:
 
   # Its own workspace, so the jobs above do not cover it.
   app:
-    runs-on: ubuntu-26.04
+    # Programs run only on a glibc at least as new as the one they were built with.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
@@ -63,7 +64,7 @@ jobs:
 
   build:
     needs: app
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -96,9 +97,49 @@ jobs:
           path: heliograph-linux-x86_64.tar.gz*
           if-no-files-found: error
 
+  # Runs the packaged programs on other distributions, with the packages the README names.
+  distros:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            install: apt-get update && apt-get install -y gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
+          - image: debian:13
+            install: apt-get update && apt-get install -y gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
+          - image: fedora:latest
+            install: dnf install -y --allowerasing pipewire-gstreamer gstreamer1-plugins-base gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 openh264
+          - image: archlinux:latest
+            install: pacman -Syu --noconfirm gst-plugin-pipewire gst-plugins-base gst-plugins-bad gst-plugin-va
+    container: ${{ matrix.image }}
+    steps:
+      - run: ${{ matrix.install }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: heliograph-linux-x86_64
+      - name: Run the programs
+        shell: bash
+        run: |
+          tar xzf heliograph-linux-x86_64.tar.gz
+          cd heliograph-linux-x86_64
+          # The desktop brings the libraries of the app, so this looks only at glibc.
+          if ldd heliograph-app | grep GLIBC; then exit 1; fi
+          (sleep 2) | ./heliograph --control --test-pattern | tee events
+          grep '^code ' events
+          # No such stream, but it must know the PipeWire element.
+          timeout 10 ./heliograph-encoder pipewire 99 1 > log 2>&1 || true
+          cat log
+          if grep 'no element' log; then exit 1; fi
+          bytes=$( (for i in 1 2 3 4; do echo frame; sleep 0.5; done) | ./heliograph-encoder software test 640x360 ball | wc -c)
+          echo "$bytes bytes of video"
+          test "$bytes" -gt 1000
+
   release:
     if: github.ref_type == 'tag'
-    needs: [lint, test, build]
+    needs: [lint, test, build, distros]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

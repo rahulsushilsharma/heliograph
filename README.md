@@ -10,22 +10,43 @@ Website: [heliograph.rahulsharma.app](https://heliograph.rahulsharma.app)
 - Follows the speed of your Wi-Fi, reconnects by itself, and sharpens text as soon as the picture stands still.
 - Encrypted, with one-time pairing codes.
 
-**Early version.** It is tested on one laptop (Ubuntu 26.04, GNOME 50, AMD graphics) with Chrome on Windows as the viewer. There is no sound, clipboard or file transfer yet. See [PLAN.md](PLAN.md).
+**Early version.** It is tested on one laptop with AMD graphics, and Chrome on Windows as the viewer. There is no sound, clipboard or file transfer yet. See [PLAN.md](PLAN.md).
 
 ## Requirements
 
-- GNOME on Wayland. Other desktops and X11 do not work yet.
-- GStreamer 1.28 is what it is tested with. On Ubuntu 26.04:
+A 64-bit x86 Linux from 2024 or later, with a Wayland desktop. X11 does not work.
+
+| Desktop | Mirror | Add a display | Mouse and keyboard | Tested with |
+|---|---|---|---|---|
+| GNOME | yes | yes | yes | GNOME 50, in daily use |
+| KDE Plasma 6.1 or later | yes | yes | yes | Plasma 6.6, in a test session |
+| Sway | yes | no | no | Sway 1.11, in a test session |
+| Hyprland | yes | no | no | Hyprland 0.53, in a test session |
+| COSMIC | should | unknown | should | not tested |
+
+Plasma 6.6 mirrors all monitors together as one picture if there are several.
+
+Heliograph also needs a few GStreamer packages, which capture and encode the screen:
 
 ```sh
+# Ubuntu 26.04
 sudo apt install gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-plugins-extra
+
+# Ubuntu 24.04, Linux Mint 22, Debian 13
+sudo apt install gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
+
+# Fedora
+sudo dnf install --allowerasing pipewire-gstreamer gstreamer1-plugins-base gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 openh264
+
+# Arch Linux
+sudo pacman -S gst-plugin-pipewire gst-plugins-base gst-plugins-bad gst-plugin-va
 ```
 
-The last package holds the VA-API encoder for the GPU. Without it, or without a GPU that can encode H.264, Heliograph uses the CPU.
+Without a GPU that can encode H.264 through VA-API, Heliograph uses the CPU. NVIDIA cards and a standard Fedora are such cases.
 
 ## Download
 
-For Ubuntu 26.04 on x86-64, with the packages above installed:
+With the packages above installed:
 
 ```sh
 curl -LO https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.tar.gz
@@ -34,7 +55,7 @@ cd heliograph-linux-x86_64
 ./heliograph-app
 ```
 
-To add it to the GNOME app list, from the same folder:
+To add it to the app list, from the same folder:
 
 ```sh
 install -Dt ~/.local/bin heliograph heliograph-encoder heliograph-app
@@ -42,11 +63,11 @@ install -Dm644 -t ~/.local/share/applications heliograph.desktop
 install -Dm644 -t ~/.local/share/icons/hicolor/scalable/apps heliograph.svg
 ```
 
-If it does not appear or start, log out and in once, so GNOME finds `~/.local/bin`.
+If it does not appear or start, log out and in once, so the desktop finds `~/.local/bin`.
 
 ## Build
 
-Needs Rust from [rustup](https://rustup.rs), which picks the right version by itself, and the GStreamer headers:
+Needs Rust from [rustup](https://rustup.rs), which picks the right version by itself, and the GStreamer headers. On Ubuntu and Debian:
 
 ```sh
 sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
@@ -64,7 +85,7 @@ sudo apt install libfontconfig-dev libwayland-dev libxkbcommon-dev
 cd app && cargo build --release && cd ..
 ```
 
-This puts `heliograph-app` next to the other two programs. To add it to the GNOME app list:
+This puts `heliograph-app` next to the other two programs. To add it to the app list:
 
 ```sh
 install -Dt ~/.local/bin target/release/heliograph target/release/heliograph-encoder target/release/heliograph-app
@@ -72,7 +93,7 @@ install -Dm644 -t ~/.local/share/applications assets/heliograph.desktop
 install -Dm644 assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/heliograph.svg
 ```
 
-If it does not appear or start, log out and in once, so GNOME finds `~/.local/bin`.
+If it does not appear or start, log out and in once, so the desktop finds `~/.local/bin`.
 
 ## Use
 
@@ -82,7 +103,7 @@ Open Heliograph from the app list, or run it in a terminal:
 ./target/release/heliograph
 ```
 
-1. In the GNOME dialog, pick the monitor and switch on **Allow Remote Interaction**. Without that switch the display is view only.
+1. In your desktop's dialog, pick the monitor and allow remote control. On GNOME that is the switch **Allow Remote Interaction**. Without it the display is view only.
 2. On the other device, in the same network, open the printed `https://` address.
 3. Accept the certificate warning. See [Security](#security) for why it appears.
 4. Type the pairing code, then click the picture to take control. Switching to another window gives control back.
@@ -98,7 +119,7 @@ One device can watch at a time. A new one takes over.
 | `--extend` | Adds a 1920x1080 virtual display instead of mirroring |
 | `--software` | Encodes on the CPU, for when the GPU driver misbehaves |
 | `--port PORT` | Uses another port than 8471 |
-| `--test-pattern` | Streams a moving ball, without asking GNOME for the screen |
+| `--test-pattern` | Streams a moving ball, without asking for the screen |
 | `--no-pairing` | Lets everyone on the network in. Only for testing |
 | `--control` | For the desktop app: prints one event per line, and stops when its input closes |
 
