@@ -42,7 +42,7 @@
           <a class="button" href="https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.tar.gz">Download for Linux</a>
           <a href="https://github.com/rahulsushilsharma/heliograph">Read the source</a>
         </p>
-        <p class="small">Early version, free, MIT license. Needs Ubuntu 26.04 with GNOME on Wayland, x86-64.</p>
+        <p class="small">Early version, free, MIT license. For GNOME and KDE Plasma on Wayland, view only on Sway and Hyprland. Needs a 64-bit x86 Linux from 2024 or later.</p>
       </div>
     </div>
 
@@ -69,7 +69,7 @@
       <h2 id="connect-title">Connect another device</h2>
       <ol>
         <li><strong>Start sharing.</strong> Choose to mirror a monitor or add a display.</li>
-        <li><strong>Approve it in the GNOME dialog.</strong> Switch on Allow Remote Interaction if the other device may use mouse and keyboard.</li>
+        <li><strong>Approve it in your desktop's dialog.</strong> Allow remote control there if the other device may use mouse and keyboard.</li>
         <li><strong>Open the address on the other device,</strong> or scan the QR code. The browser warns about the certificate, because it comes from your laptop.</li>
         <li><strong>Type the pairing code.</strong> Click the picture to take control.</li>
       </ol>
@@ -89,21 +89,29 @@
       <div><dt>Up to 60 frames per second</dt><dd>H.264 video, encoded on the GPU, or on the CPU if the GPU cannot.</dd></div>
       <div><dt>Mouse, keyboard and touch</dt><dd>In full screen, Chrome and Edge also send Alt+Tab and the Windows key to the laptop.</dd></div>
     </dl>
-    <p><strong>Not there yet:</strong> sound, clipboard, file transfer, and desktops other than GNOME. It is tested on one laptop with AMD graphics, and Chrome on Windows as the viewer. The <a href="https://github.com/rahulsushilsharma/heliograph/blob/main/PLAN.md">plan</a> lists what comes next.</p>
+    <p><strong>Not there yet:</strong> sound, clipboard, file transfer, X11, and control on Sway and Hyprland. It is tested on one laptop with AMD graphics, and Chrome on Windows as the viewer. The <a href="https://github.com/rahulsushilsharma/heliograph/blob/main/PLAN.md">plan</a> lists what comes next.</p>
   </section>
 
   <section class="band" id="install" aria-labelledby="install-title">
     <div class="wrap install">
       <div>
         <h2 id="install-title">Install</h2>
-        <p>For Ubuntu 26.04. The first command installs GStreamer parts that capture and encode the screen. The rest downloads Heliograph and opens it.</p>
-        <p>To add it to the app list, or to build it yourself, follow the <a href="https://github.com/rahulsushilsharma/heliograph#download">README</a>.</p>
+        <p>The first command installs GStreamer parts that capture and encode the screen. The rest downloads Heliograph and opens it.</p>
+        <p>To see which desktops work, add it to the app list, or build it yourself, follow the <a href="https://github.com/rahulsushilsharma/heliograph#requirements">README</a>.</p>
       </div>
       <div class="code">
-        <pre id="commands" tabindex="0" aria-label="Install commands"><code>sudo apt install gstreamer1.0-pipewire \
+        <label class="system" hidden>Your system
+          <select id="system">
+            <option value="ubuntu">Ubuntu 26.04</option>
+            <option value="debian">Ubuntu 24.04, Mint 22, Debian 13</option>
+            <option value="fedora">Fedora</option>
+            <option value="arch">Arch Linux</option>
+          </select>
+        </label>
+        <pre id="commands" tabindex="0" aria-label="Install commands"><code><span id="packages">sudo apt install gstreamer1.0-pipewire \
   gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-bad \
-  gstreamer1.0-plugins-extra
+  gstreamer1.0-plugins-extra</span>
 
 curl -LO https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.tar.gz
 tar xzf heliograph-linux-x86_64.tar.gz

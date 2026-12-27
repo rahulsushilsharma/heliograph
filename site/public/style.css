@@ -30,7 +30,7 @@ a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px;
 a:hover { text-decoration-thickness: 2px; }
 strong { font-weight: 600; }
 code { font-family: "Geist Mono", ui-monospace, monospace; font-size: .92em; }
-button, label:has(input), input[type=radio], input[type=range] { cursor: pointer; }
+button, label:has(input), input[type=radio], input[type=range], select { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--text); outline-offset: 3px; border-radius: 4px; }
 .wrap { width: min(100% - 2.5rem, 70rem); margin-inline: auto; }
 .skip { position: absolute; left: 1rem; top: -4rem; padding: .75rem 1rem; background: var(--surface); }
@@ -96,7 +96,10 @@ input[type=radio] { width: 1.15rem; height: 1.15rem; margin: 0; }
 .install p { margin-top: 1rem; color: var(--on-ink-muted); }
 .install p a { color: var(--on-ink); }
 .code { min-width: 0; }
-pre { overflow-x: auto; padding: 1.25rem; border-radius: 14px; background: var(--ink-2); font-size: .9375rem; line-height: 1.7; }
+.system:not([hidden]) { display: grid; gap: .5rem; margin-bottom: 1rem; color: var(--on-ink-muted); }
+.system select { width: 100%; min-height: 2.75rem; padding: 0 .75rem; font: inherit; color: var(--on-ink); background: var(--ink-2); border: 1px solid var(--on-ink-muted); border-radius: 14px; }
+.system select:hover { border-color: var(--on-ink); }
+pre { font-variant-ligatures: none; overflow-x: auto; padding: 1.25rem; border-radius: 14px; background: var(--ink-2); font-size: .9375rem; line-height: 1.7; }
 #copy { margin-top: 1rem; min-height: 2.75rem; padding: 0 1.2rem; border: 0; border-radius: 99px; background: var(--on-ink); color: #1c2841; font: 600 1rem Geist, system-ui, sans-serif; }
 #copy:hover { background: #fff; }
 #copy:active { transform: translateY(1px); }

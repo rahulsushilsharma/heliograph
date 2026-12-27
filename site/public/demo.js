@@ -52,6 +52,19 @@ if (demo.dataset.mode === "extend" && !matchMedia("(prefers-reduced-motion: redu
   frame = requestAnimationFrame(step);
 }
 
+// The packages for each system. The README has the same list.
+const PACKAGES = {
+  ubuntu: "sudo apt install gstreamer1.0-pipewire \\\n  gstreamer1.0-plugins-base \\\n  gstreamer1.0-plugins-bad \\\n  gstreamer1.0-plugins-extra",
+  debian: "sudo apt install gstreamer1.0-pipewire \\\n  gstreamer1.0-plugins-base \\\n  gstreamer1.0-plugins-bad",
+  fedora: "sudo dnf install --allowerasing pipewire-gstreamer \\\n  gstreamer1-plugins-base \\\n  gstreamer1-plugins-bad-free \\\n  gstreamer1-plugin-openh264 openh264",
+  arch: "sudo pacman -S gst-plugin-pipewire \\\n  gst-plugins-base \\\n  gst-plugins-bad \\\n  gst-plugin-va",
+};
+const system = document.querySelector("#system");
+const pick = () => { document.querySelector("#packages").textContent = PACKAGES[system.value]; };
+system.addEventListener("change", pick);
+document.querySelector(".system").hidden = false;
+pick(); // The browser may remember an earlier choice.
+
 const copy = document.querySelector("#copy");
 const copied = document.querySelector("#copied");
 copy.hidden = !navigator.clipboard;
