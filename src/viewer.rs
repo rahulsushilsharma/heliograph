@@ -60,15 +60,18 @@ impl Viewer {
     }
 
     /// Sends frames until the browser leaves or the encoder stops.
-    pub async fn run(
+    /// Calls `on_connect` once video can flow, and drops what it returned at the end.
+    pub async fn run<T>(
         mut self,
         mut encoder: Encoder,
         input: mpsc::UnboundedSender<UserInput>,
+        on_connect: impl Fn() -> T,
     ) -> Result<(), Error> {
         let input = ReleaseOnDrop(input);
         let start = Instant::now();
         let mut video: Option<Mid> = None;
         let mut connected = false;
+        let mut _watching = None;
         let mut network_kbps = START_KBPS;
         let mut video_kbps = START_KBPS;
         // When the network will have carried everything sent so far.
@@ -89,7 +92,10 @@ impl Viewer {
                 Output::Event(event) => {
                     match event {
                         Event::MediaAdded(m) => video = Some(m.mid),
-                        Event::Connected => connected = true,
+                        Event::Connected => {
+                            connected = true;
+                            _watching = Some(on_connect());
+                        }
                         // str0m stays alive only to send its goodbye packets.
                         Event::Closed => connected = false,
                         Event::EgressBitrateEstimate(BweKind::Twcc { estimate, .. }) => {

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod capture;
+mod control;
 mod https;
 mod input;
 mod pairing;
@@ -9,69 +10,129 @@ mod viewer;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
+use ashpd::desktop::ResponseError;
 use axum::Router;
+use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use axum::serve::IncomingStream;
 use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::JoinHandle;
 
 use capture::{Screen, Source};
+use control::Report;
 use input::Input;
 use pairing::Pairing;
 use viewer::Viewer;
 
 const PORT: u16 = 8471;
-const USAGE: &str =
-    "usage: heliograph [--extend | --test-pattern] [--software] [--port PORT] [--no-pairing]";
+const USAGE: &str = "usage: heliograph [--extend | --test-pattern] [--software] [--port PORT] [--no-pairing] [--control]";
 const PAIR_PAGE: &str = include_str!("pair.html");
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
+
+struct Options {
+    /// The test pattern if there is none.
+    screen: Option<Screen>,
+    /// Lets every device in without a code.
+    no_pairing: bool,
+    /// Encodes on the CPU even if the GPU can.
+    software: bool,
+    port: u16,
+    report: Report,
+}
 
 struct App {
     ip: IpAddr,
     /// The viewer page.
     page: String,
     pairing: Pairing,
-    /// Lets every device in without a code.
     no_pairing: bool,
-    /// Encodes on the CPU even if the GPU can.
     software: bool,
+    report: Report,
     source: Arc<Source>,
     input: mpsc::UnboundedSender<Input>,
     /// The page that watches, by the ID it chose.
     viewer: Mutex<Option<(String, JoinHandle<()>)>>,
 }
 
+/// The address of a browser.
+#[derive(Clone)]
+struct Peer(IpAddr);
+
+impl Connected<IncomingStream<'_, https::Listener>> for Peer {
+    fn connect_info(stream: IncomingStream<'_, https::Listener>) -> Self {
+        Self(stream.remote_addr().ip())
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let mut kind = Some(Screen::Mirror);
-    let mut no_pairing = false;
-    let mut software = false;
-    let mut port = PORT;
+async fn main() -> Result<(), Error> {
+    let mut options = Options {
+        screen: Some(Screen::Mirror),
+        no_pairing: false,
+        software: false,
+        port: PORT,
+        report: Report { control: false },
+    };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--extend" => kind = Some(Screen::Extend),
-            "--test-pattern" => kind = None,
-            "--no-pairing" => no_pairing = true,
-            "--software" => software = true,
-            "--port" => port = args.next().and_then(|p| p.parse().ok()).ok_or(USAGE)?,
+            "--extend" => options.screen = Some(Screen::Extend),
+            "--test-pattern" => options.screen = None,
+            "--no-pairing" => options.no_pairing = true,
+            "--software" => options.software = true,
+            "--control" => options.report.control = true,
+            "--port" => {
+                options.port = args.next().and_then(|p| p.parse().ok()).ok_or(USAGE)?;
+            }
             _ => return Err(USAGE.into()),
         }
     }
-    let (source, remote) = match kind {
+    if !options.report.control {
+        return share(options).await;
+    }
+    let shared = tokio::select! {
+        shared = share(options) => shared,
+        closed = control::closed() => closed.map_err(Error::from),
+    };
+    if let Err(e) = &shared {
+        println!("error {}", e.to_string().replace('\n', " "));
+    }
+    shared
+}
+
+/// Shares the screen until something fails or GNOME ends it.
+async fn share(options: Options) -> Result<(), Error> {
+    let Options {
+        screen,
+        no_pairing,
+        software,
+        port,
+        report,
+    } = options;
+    let (source, remote) = match screen {
         Some(kind) => {
-            println!(
-                "Approve the screen in the GNOME dialog. For mouse and keyboard, also switch on \"Allow Remote Interaction\"."
-            );
-            Source::desktop(kind).await?
+            if !report.control {
+                println!(
+                    "Approve the screen in the GNOME dialog. For mouse and keyboard, also switch on \"Allow Remote Interaction\"."
+                );
+            }
+            Source::desktop(kind).await.map_err(|e| match e {
+                ashpd::Error::Response(ResponseError::Cancelled) => {
+                    "the GNOME dialog was cancelled".into()
+                }
+                e => Error::from(e),
+            })?
         }
         None => (Source::TestPattern, None),
     };
     let mut page = include_str!("viewer.html").to_owned();
     if remote.is_none() {
-        println!("View only: no mouse or keyboard access.");
+        report.say("view-only", "", "View only: no mouse or keyboard access.");
         page = page.replace("data-input=\"yes\"", "data-input=\"no\"");
     }
     let source = Arc::new(source);
@@ -86,22 +147,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         pairing: Pairing::new(),
         no_pairing,
         software,
+        report,
         source: source.clone(),
         input,
         viewer: Mutex::new(None),
     });
-    println!("Open https://{ip}:{port} on a device in the same network.");
-    println!("Certificate SHA-256: {fingerprint}");
+    let address = format!("https://{ip}:{port}");
+    report.say(
+        "address",
+        &address,
+        &format!("Open {address} on a device in the same network."),
+    );
+    report.say(
+        "fingerprint",
+        &fingerprint,
+        &format!("Certificate SHA-256: {fingerprint}"),
+    );
     if no_pairing {
-        println!("WARNING: pairing is off. Anyone on this network can open this screen.");
+        report.say(
+            "no-pairing",
+            "",
+            "WARNING: pairing is off. Anyone on this network can open this screen.",
+        );
     } else {
-        println!("Pairing code: {}", app.pairing.code());
+        let code = app.pairing.code();
+        report.say("code", &code, &format!("Pairing code: {code}"));
     }
     let app = Router::new()
         .route("/", get(index))
         .route("/pair", post(pair))
         .route("/connect", post(connect))
-        .with_state(app);
+        .with_state(app)
+        .into_make_service_with_connect_info::<Peer>();
     tokio::select! {
         served = axum::serve(listener, app).into_future() => served?,
         ended = async {
@@ -148,9 +225,11 @@ async fn pair(State(app): State<Arc<App>>, form: String) -> Response {
         let page = PAIR_PAGE.replace("<!--error-->", error);
         return (StatusCode::FORBIDDEN, Html(page)).into_response();
     };
-    println!(
-        "Device paired. Code for another device: {}",
-        app.pairing.code()
+    let code = app.pairing.code();
+    app.report.say(
+        "code",
+        &code,
+        &format!("Device paired. Code for another device: {code}"),
     );
     ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response()
 }
@@ -160,6 +239,7 @@ async fn pair(State(app): State<Arc<App>>, form: String) -> Response {
 /// The query is the page's ID, plus `&retry` when it reconnects.
 async fn connect(
     State(app): State<Arc<App>>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
     offer: String,
@@ -192,8 +272,9 @@ async fn connect(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let input = app.input.clone();
+    let report = app.report;
     let task = tokio::spawn(async move {
-        if let Err(e) = viewer.run(encoder, input).await {
+        if let Err(e) = viewer.run(encoder, input, || report.watch(peer)).await {
             eprintln!("viewer stopped: {e}");
         }
     });
@@ -218,6 +299,7 @@ mod tests {
     async fn offer(app: &Arc<App>, headers: HeaderMap) -> StatusCode {
         let result = connect(
             State(app.clone()),
+            ConnectInfo(Peer(Ipv4Addr::LOCALHOST.into())),
             headers,
             RawQuery(None),
             "bad offer".into(),
@@ -233,6 +315,7 @@ mod tests {
             pairing: Pairing::new(),
             no_pairing: false,
             software: false,
+            report: Report { control: false },
             source: Arc::new(Source::TestPattern),
             input: mpsc::unbounded_channel().0,
             viewer: Mutex::new(None),

@@ -48,7 +48,9 @@ impl Listener {
             .with_single_cert(vec![cert], key)?;
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
 
-        let tcp = TcpListener::bind(address).await?;
+        let tcp = TcpListener::bind(address)
+            .await
+            .map_err(|e| format!("cannot use port {}: {e}", address.port()))?;
         let address = tcp.local_addr()?;
         let (tx, ready) = mpsc::channel(16);
         tokio::spawn(accept(tcp, TlsAcceptor::from(Arc::new(config)), tx));
