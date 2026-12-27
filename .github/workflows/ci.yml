@@ -38,7 +38,31 @@ jobs:
       - run: sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
       - run: cargo test --workspace --locked
 
+  # Its own workspace, so the jobs above do not cover it.
+  app:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwayland-dev libxkbcommon-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app -> ../target
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: heliograph-app
+          path: target/release/heliograph-app
+          if-no-files-found: error
+
   build:
+    needs: app
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -46,13 +70,24 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
       - name: Check that the tag matches the version
         if: github.ref_type == 'tag'
-        run: test "$GITHUB_REF_NAME" = "v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "heliograph").version')"
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "heliograph").version')"
+          test "$GITHUB_REF_NAME" = "v$(cd app && cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
       - run: cargo build --release --locked
+      - uses: actions/download-artifact@v8
+        with:
+          name: heliograph-app
+          path: target/release
       - name: Package
         run: |
           name=heliograph-linux-x86_64
           mkdir "$name"
-          cp target/release/heliograph target/release/heliograph-encoder README.md LICENSE "$name"
+          # Artifacts lose the permission to run.
+          chmod +x target/release/heliograph-app
+          cp target/release/heliograph target/release/heliograph-encoder target/release/heliograph-app README.md LICENSE "$name"
+          cp app/fonts/OFL.txt "$name/FONTS-LICENSE"
+          cp assets/heliograph.desktop "$name"
+          cp assets/icon.svg "$name/heliograph.svg"
           tar czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v7

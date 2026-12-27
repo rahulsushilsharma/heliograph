@@ -32,7 +32,28 @@ cargo build --release
 
 This builds two programs that must stay in the same folder. `heliograph` talks to the network. It starts `heliograph-encoder`, which captures and encodes the screen.
 
+### Desktop app
+
+The app in `app/` is a window around the same program, so you need no terminal. It is optional and built on its own, because its [GPUI](https://gpui.rs) toolkit is large:
+
+```sh
+sudo apt install libfontconfig-dev libwayland-dev libxkbcommon-dev
+cd app && cargo build --release && cd ..
+```
+
+This puts `heliograph-app` next to the other two programs. To add it to the GNOME app list:
+
+```sh
+install -Dt ~/.local/bin target/release/heliograph target/release/heliograph-encoder target/release/heliograph-app
+install -Dm644 -t ~/.local/share/applications assets/heliograph.desktop
+install -Dm644 assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/heliograph.svg
+```
+
+If it does not appear or start, log out and in once, so GNOME finds `~/.local/bin`.
+
 ## Use
+
+Open Heliograph from the app list, or run it in a terminal:
 
 ```sh
 ./target/release/heliograph
@@ -56,6 +77,7 @@ One device can watch at a time. A new one takes over.
 | `--port PORT` | Uses another port than 8471 |
 | `--test-pattern` | Streams a moving ball, without asking GNOME for the screen |
 | `--no-pairing` | Lets everyone on the network in. Only for testing |
+| `--control` | For the desktop app: prints one event per line, and stops when its input closes |
 
 If the page does not open or stays on "Connecting", check the laptop's firewall. The page uses TCP port 8471, and the video a random UDP port.
 
@@ -63,7 +85,7 @@ If the page does not open or stays on "Connecting", check the laptop's firewall.
 
 A paired device can see your screen and, if you allowed it, type on your laptop. So use Heliograph only on networks you trust.
 
-- The certificate is self-signed, because no authority signs one for a private address. To rule out someone in between, compare the SHA-256 fingerprint in the browser with the one in the terminal before you accept it.
+- The certificate is self-signed, because no authority signs one for a private address. To rule out someone in between, compare the SHA-256 fingerprint in the browser with the one in the terminal or the app before you accept it.
 - A pairing code works once. Pairing lasts until Heliograph stops.
 - The key and certificate are kept in `~/.local/share/heliograph/`.
 - All code that faces the network is Rust, apart from the cryptography in `ring`. GStreamer, which is C, runs in the separate encoder program.
@@ -75,8 +97,9 @@ Report security problems privately through the **Security** tab on GitHub, not i
 ```sh
 cargo test --workspace                       # everything, encoding on the CPU
 GPU=1 cargo test -p heliograph-encoder       # the encoder tests on the GPU
+cd app && cargo test                         # the desktop app
 ```
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Geist fonts in `app/fonts` are under the [SIL Open Font License](app/fonts/OFL.txt).
