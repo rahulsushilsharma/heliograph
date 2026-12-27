@@ -1,0 +1,21 @@
+[package]
+name = "heliograph-app"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+async-channel = "2"
+# Before 1.0, any GPUI release may break the build. Update both together.
+gpui = { version = "=0.3.0", default-features = false, features = ["wayland"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland"] }
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
+
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = "s"

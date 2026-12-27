@@ -1,0 +1,3 @@
+# Puts the app next to the host, which it starts.
+[build]
+target-dir = "../target"

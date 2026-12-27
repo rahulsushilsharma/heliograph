@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Heliograph
+Comment=Use another device as a wireless screen
+Exec=heliograph-app
+Icon=heliograph
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=display;monitor;mirror;screen;
