@@ -2,6 +2,8 @@
 
 Use any device with a browser as a wireless screen for your Linux laptop, and control the laptop from it. The other device needs no app. Heliograph is a small Rust program that streams over your own network, with no account and no cloud.
 
+Website: [heliograph.rahulsharma.app](https://heliograph.rahulsharma.app)
+
 - Mirrors a monitor, or adds a virtual one as extra space.
 - Sends mouse, keyboard and touch back to the laptop.
 - H.264 at up to 60 frames per second, encoded on the GPU, or on the CPU if the GPU cannot.
@@ -20,6 +22,27 @@ sudo apt install gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-pl
 ```
 
 The last package holds the VA-API encoder for the GPU. Without it, or without a GPU that can encode H.264, Heliograph uses the CPU.
+
+## Download
+
+For Ubuntu 26.04 on x86-64, with the packages above installed:
+
+```sh
+curl -LO https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.tar.gz
+tar xzf heliograph-linux-x86_64.tar.gz
+cd heliograph-linux-x86_64
+./heliograph-app
+```
+
+To add it to the GNOME app list, from the same folder:
+
+```sh
+install -Dt ~/.local/bin heliograph heliograph-encoder heliograph-app
+install -Dm644 -t ~/.local/share/applications heliograph.desktop
+install -Dm644 -t ~/.local/share/icons/hicolor/scalable/apps heliograph.svg
+```
+
+If it does not appear or start, log out and in once, so GNOME finds `~/.local/bin`.
 
 ## Build
 
