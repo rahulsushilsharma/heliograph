@@ -363,11 +363,11 @@ impl Panel {
                         div()
                             .text_size(px(18.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(text!("Approve it in the GNOME dialog")),
+                            .child(text!("Approve it in your desktop's dialog")),
                     )
                     .child(text!("1. Pick the monitor."))
                     .child(text!(
-                        "2. Switch on Allow Remote Interaction. Without it, the other device can only watch."
+                        "2. Allow remote control. On GNOME, switch on Allow Remote Interaction. Without it, the other device can only watch."
                     ))
                     .child(text!("3. Click Share.")),
             )
@@ -457,7 +457,7 @@ impl Panel {
                 d.child(callout(
                     theme,
                     "view-only",
-                    "View only: GNOME gave no mouse and keyboard access. To change that, stop, start again, and switch on Allow Remote Interaction.",
+                    "View only: the desktop gave no mouse and keyboard access. On GNOME and KDE, stop, start again, and allow remote control in the dialog.",
                 ))
             })
             .child(

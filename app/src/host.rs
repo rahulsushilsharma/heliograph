@@ -14,7 +14,7 @@ pub struct Options {
 
 #[derive(Debug, PartialEq)]
 pub enum Event {
-    /// GNOME gave no mouse and keyboard access.
+    /// The desktop gave no mouse and keyboard access.
     ViewOnly,
     Address(String),
     Fingerprint(String),

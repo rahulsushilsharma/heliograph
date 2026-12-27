@@ -77,7 +77,7 @@ impl Theme {
 const MARGIN: Pixels = px(10.);
 const CORNER: Pixels = px(14.);
 
-/// The title bar, border and shadow. GNOME draws none of them for this window.
+/// The title bar, border and shadow. The app asks the desktop to draw none of them.
 pub fn frame(theme: Theme, window: &mut Window, content: impl IntoElement) -> Stateful<Div> {
     let tiling = match window.window_decorations() {
         Decorations::Client { tiling } => Some(tiling),

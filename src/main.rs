@@ -105,7 +105,7 @@ async fn main() -> Result<(), Error> {
     shared
 }
 
-/// Shares the screen until something fails or GNOME ends it.
+/// Shares the screen until something fails or the desktop ends it.
 async fn share(options: Options) -> Result<(), Error> {
     let Options {
         screen,
@@ -118,15 +118,17 @@ async fn share(options: Options) -> Result<(), Error> {
         Some(kind) => {
             if !report.control {
                 println!(
-                    "Approve the screen in the GNOME dialog. For mouse and keyboard, also switch on \"Allow Remote Interaction\"."
+                    "Approve the screen in your desktop's dialog. For mouse and keyboard, also allow remote control there (on GNOME: \"Allow Remote Interaction\")."
                 );
             }
-            Source::desktop(kind).await.map_err(|e| match e {
-                ashpd::Error::Response(ResponseError::Cancelled) => {
-                    "the GNOME dialog was cancelled".into()
-                }
-                e => Error::from(e),
-            })?
+            Source::desktop(kind)
+                .await
+                .map_err(|e| match e.downcast_ref() {
+                    Some(ashpd::Error::Response(ResponseError::Cancelled)) => {
+                        "the sharing dialog was cancelled".into()
+                    }
+                    _ => e,
+                })?
         }
         None => (Source::TestPattern, None),
     };
@@ -188,11 +190,11 @@ async fn share(options: Options) -> Result<(), Error> {
             }
         } => {
             ended?;
-            return Err("GNOME closed the input connection".into());
+            return Err("the desktop closed the input connection".into());
         }
         closed = source.closed() => {
             closed?;
-            return Err("GNOME ended the screen sharing session".into());
+            return Err("the desktop ended the screen sharing session".into());
         }
     }
     Ok(())

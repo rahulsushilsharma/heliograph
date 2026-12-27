@@ -6,7 +6,9 @@ use std::pin::pin;
 use std::process::Stdio;
 
 use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop, SelectDevicesOptions};
-use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
+use ashpd::desktop::screencast::{
+    CursorMode, Screencast, SelectSourcesOptions, SourceType, Stream,
+};
 use ashpd::desktop::{PersistMode, Session};
 use futures_util::StreamExt;
 use rustix::io::{FdFlags, fcntl_setfd};
@@ -15,19 +17,27 @@ use tokio::net::unix::pipe;
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
-use crate::input::Remote;
+use crate::Error;
+use crate::input::{Display, Remote};
 
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
+const NO_EXTEND: &str = "this desktop cannot add a display, mirror a monitor instead";
 
 pub enum Source {
     TestPattern,
     Desktop {
         screencast: Screencast,
-        session: Session<RemoteDesktop>,
+        session: Sharing,
         node: u32,
         kind: Screen,
     },
+}
+
+/// The portal session. Not every desktop offers one with mouse and keyboard.
+pub enum Sharing {
+    Control(Session<RemoteDesktop>),
+    View(Session<Screencast>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -65,15 +75,18 @@ impl Encoder {
 }
 
 impl Source {
-    /// Asks GNOME for a screen with mouse and keyboard. Shows an approval dialog.
-    /// Returns no `Remote` if the user did not allow input.
-    pub async fn desktop(kind: Screen) -> ashpd::Result<(Self, Option<Remote>)> {
+    /// Asks the desktop for a screen, with mouse and keyboard if it can. Shows an approval dialog.
+    /// Returns no `Remote` if the desktop or the user did not allow input.
+    pub async fn desktop(kind: Screen) -> Result<(Self, Option<Remote>), Error> {
         let screencast = Screencast::new().await?;
-        let remote = RemoteDesktop::new().await?;
-        let session = remote.create_session(Default::default()).await?;
-        let options =
-            SelectDevicesOptions::default().set_devices(DeviceType::KEYBOARD | DeviceType::POINTER);
-        remote.select_devices(&session, options).await?;
+        if kind == Screen::Extend
+            && !screencast
+                .available_source_types()
+                .await?
+                .contains(SourceType::VIRTUAL)
+        {
+            return Err(NO_EXTEND.into());
+        }
         let options = SelectSourcesOptions::default()
             .set_sources(match kind {
                 Screen::Mirror => SourceType::MONITOR,
@@ -81,23 +94,52 @@ impl Source {
             })
             .set_cursor_mode(CursorMode::EMBEDDED)
             .set_persist_mode(PersistMode::DoNot);
-        screencast.select_sources(&session, options).await?;
-        let selected = remote
-            .start(&session, None, Default::default())
-            .await?
-            .response()?;
-        let stream = selected.streams().first().ok_or(ashpd::Error::NoResponse)?;
-        // The portal's own pointer calls reject every position on a virtual display, so this uses libei.
-        let input = match stream.mapping_id() {
-            Some(display) if !selected.devices().is_empty() => Some(Remote {
-                socket: remote
-                    .connect_to_eis(&session, Default::default())
+        let (session, stream, input) = match remote_desktop().await {
+            Some(remote) => {
+                let session = remote.create_session(Default::default()).await?;
+                let devices = SelectDevicesOptions::default()
+                    .set_devices(DeviceType::KEYBOARD | DeviceType::POINTER);
+                remote.select_devices(&session, devices).await?;
+                screencast.select_sources(&session, options).await?;
+                let selected = remote
+                    .start(&session, None, Default::default())
                     .await?
-                    .into(),
-                display: display.to_owned(),
-            }),
-            _ => None,
+                    .response()?;
+                let stream = first(selected.streams())?;
+                let mut input = None;
+                if !selected.devices().is_empty() {
+                    // The portal's own pointer calls reject every position on GNOME's virtual
+                    // displays, so this uses libei.
+                    match remote.connect_to_eis(&session, Default::default()).await {
+                        Ok(socket) => {
+                            input = Some(Remote {
+                                socket: socket.into(),
+                                display: display(&stream, kind),
+                            });
+                        }
+                        Err(e) => eprintln!("this desktop has no libei input: {e}"),
+                    }
+                }
+                (Sharing::Control(session), stream, input)
+            }
+            None => {
+                let session = screencast.create_session(Default::default()).await?;
+                screencast.select_sources(&session, options).await?;
+                let selected = screencast
+                    .start(&session, None, Default::default())
+                    .await?
+                    .response()?;
+                let stream = first(selected.streams())?;
+                (Sharing::View(session), stream, None)
+            }
         };
+        if kind == Screen::Extend
+            && stream
+                .source_type()
+                .is_some_and(|t| t != SourceType::VIRTUAL)
+        {
+            return Err(NO_EXTEND.into());
+        }
         let node = stream.pipe_wire_node_id();
         let source = Self::Desktop {
             screencast,
@@ -108,12 +150,15 @@ impl Source {
         Ok((source, input))
     }
 
-    /// Waits until GNOME ends the session, for example from the "stop sharing" button.
+    /// Waits until the desktop ends the session, for example from the "stop sharing" button.
     pub async fn closed(&self) -> ashpd::Result<()> {
         match self {
             Self::TestPattern => std::future::pending().await,
             Self::Desktop { session, .. } => {
-                pin!(session.receive_closed().await?).next().await;
+                match session {
+                    Sharing::Control(s) => pin!(s.receive_closed().await?).next().await,
+                    Sharing::View(s) => pin!(s.receive_closed().await?).next().await,
+                };
                 Ok(())
             }
         }
@@ -142,9 +187,11 @@ impl Source {
                 node,
                 kind,
             } => {
-                let fd = screencast
-                    .open_pipe_wire_remote(session, Default::default())
-                    .await?;
+                let options = Default::default();
+                let fd = match session {
+                    Sharing::Control(s) => screencast.open_pipe_wire_remote(s, options).await?,
+                    Sharing::View(s) => screencast.open_pipe_wire_remote(s, options).await?,
+                };
                 // Lets the child inherit it.
                 fcntl_setfd(&fd, FdFlags::empty())?;
                 command.args(["pipewire", &fd.as_raw_fd().to_string(), &node.to_string()]);
@@ -178,6 +225,26 @@ impl Source {
             let _ = child.kill().await;
         });
         Ok(Encoder { frames, commands })
+    }
+}
+
+/// The portal for mouse and keyboard, if this desktop has it.
+async fn remote_desktop() -> Option<RemoteDesktop> {
+    let remote = RemoteDesktop::new().await.ok()?;
+    let devices = remote.available_device_types().await.ok()?;
+    (!devices.is_empty()).then_some(remote)
+}
+
+fn first(streams: &[Stream]) -> Result<Stream, ashpd::Error> {
+    streams.first().cloned().ok_or(ashpd::Error::NoResponse)
+}
+
+fn display(stream: &Stream, kind: Screen) -> Display {
+    Display {
+        id: stream.mapping_id().map(str::to_owned),
+        position: stream.position(),
+        size: stream.size(),
+        added: kind == Screen::Extend,
     }
 }
 

@@ -5,7 +5,7 @@ use std::os::unix::net::UnixStream;
 
 use futures_util::StreamExt;
 use reis::ei;
-use reis::event::{Device, DeviceCapability, EiEvent};
+use reis::event::{Device, DeviceCapability, EiEvent, Region};
 use rustix::time::{ClockId, clock_gettime};
 use tokio::sync::mpsc;
 
@@ -52,15 +52,54 @@ impl Input {
     }
 }
 
-/// GNOME's libei input socket for the shared display.
+/// The desktop's libei input socket for the shared display.
 pub struct Remote {
     pub socket: UnixStream,
-    /// Mapping ID that marks the display's region on input devices.
-    pub display: String,
+    pub display: Display,
+}
+
+/// What the desktop says about the shared display, to find it on input devices.
+pub struct Display {
+    /// Mapping ID. KDE before 6.8 leaves it out.
+    pub id: Option<String>,
+    /// In the monitor layout.
+    pub position: Option<(i32, i32)>,
+    pub size: Option<(i32, i32)>,
+    /// A display that sharing added.
+    pub added: bool,
+}
+
+impl Display {
+    /// Its left, top, width and height in the monitor layout. Without a match there is none, so
+    /// clicks do not land on another monitor.
+    fn area(&self, regions: &[Region]) -> Option<[u32; 4]> {
+        let same = |a: (u32, u32), b: (i32, i32)| {
+            (i64::from(a.0), i64::from(a.1)) == (i64::from(b.0), i64::from(b.1))
+        };
+        let shared = if let Some(id) = &self.id {
+            regions.iter().find(|r| r.mapping_id.as_ref() == Some(id))?
+        } else if let Some(position) = self.position {
+            regions.iter().find(|r| same((r.x, r.y), position))?
+        } else if self.added {
+            // shortcut: KDE before 6.8 lists it last, without a name. A monitor of the same size
+            // that is plugged in later takes its place. Drop this when KDE 6.7 is gone.
+            let size = self.size?;
+            regions.last().filter(|r| same((r.width, r.height), size))?
+        } else {
+            // KDE before 6.8 shares several monitors as one picture.
+            let left = regions.iter().map(|r| r.x).min()?;
+            let top = regions.iter().map(|r| r.y).min()?;
+            let right = regions.iter().map(|r| r.x.saturating_add(r.width)).max()?;
+            let bottom = regions.iter().map(|r| r.y.saturating_add(r.height)).max()?;
+            let size = (right - left, bottom - top);
+            return same(size, self.size?).then_some([left, top, size.0, size.1]);
+        };
+        Some([shared.x, shared.y, shared.width, shared.height])
+    }
 }
 
 impl Remote {
-    /// Sends events to the desktop until GNOME closes the connection.
+    /// Sends events to the desktop until the desktop closes the connection.
     pub async fn run(self, mut inputs: mpsc::UnboundedReceiver<Input>) -> Result<(), reis::Error> {
         let context = ei::Context::new(self.socket)?;
         let (connection, mut events) = context
@@ -119,30 +158,32 @@ impl Devices {
     }
 
     /// Returns the device the event went to, if any accepts it.
-    fn send(&mut self, input: Input, display: &str) -> Option<Device> {
+    fn send(&mut self, input: Input, display: &Display) -> Option<Device> {
         match input {
             Input::Move(x, y) => {
                 self.pointer = None;
-                let (device, region) = self.active.iter().find_map(|d| {
-                    let region = d
-                        .regions()
-                        .iter()
-                        .find(|r| r.mapping_id.as_deref() == Some(display))?;
-                    Some((d, region))
-                })?;
+                let (device, [left, top, width, height]) = self
+                    .active
+                    .iter()
+                    .find_map(|d| Some((d, display.area(d.regions())?)))?;
                 let at = |start: u32, size: u32, fraction: f64| {
                     (f64::from(start) + f64::from(size.saturating_sub(1)) * fraction) as f32
                 };
-                device.interface::<ei::PointerAbsolute>()?.motion_absolute(
-                    at(region.x, region.width, x),
-                    at(region.y, region.height, y),
-                );
+                device
+                    .interface::<ei::PointerAbsolute>()?
+                    .motion_absolute(at(left, width, x), at(top, height, y));
                 self.pointer = Some(device.clone());
             }
             Input::Scroll(x, y) => {
-                // A mouse wheel notch is about 120 pixels in browsers and 10 to 15 units here.
+                // A mouse wheel notch is about 120 pixels in browsers, 120 discrete units, and 10 to
+                // 15 smooth ones on GNOME. GNOME saves up discrete units until they make a notch,
+                // which is jerky on a touchpad. KDE takes smooth units as pixels, which is slow.
                 let scroll = self.pointer.as_ref()?.interface::<ei::Scroll>()?;
-                scroll.scroll((x / 10.0) as f32, (y / 10.0) as f32);
+                if on_gnome() {
+                    scroll.scroll((x / 10.0) as f32, (y / 10.0) as f32);
+                } else {
+                    scroll.scroll_discrete(x as i32, y as i32);
+                }
             }
             Input::Press(Press::Button(button), down) => {
                 let state = if down {
@@ -172,6 +213,10 @@ impl Devices {
         }
         self.pointer.clone()
     }
+}
+
+fn on_gnome() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|names| names.split(':').any(|n| n == "GNOME"))
 }
 
 /// Tracks held keys, drops repeated presses and stray releases, and expands `ReleaseAll`.
@@ -218,6 +263,43 @@ mod tests {
         ] {
             assert_eq!(Input::parse(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn finds_only_the_shared_display() {
+        let region = |x, id: &str| Region {
+            x,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+            mapping_id: Some(id.into()),
+        };
+        let regions = [
+            region(0, "eDP-1"),
+            region(1920, "DP-1"),
+            region(3840, "HDMI-1"),
+        ];
+        let left = |id: Option<&str>, position, size, added| {
+            let display = Display {
+                id: id.map(str::to_owned),
+                position,
+                size,
+                added,
+            };
+            display.area(&regions).map(|[left, ..]| left)
+        };
+        let one = Some((1920, 1080));
+        assert_eq!(left(Some("DP-1"), None, one, false), Some(1920));
+        assert_eq!(left(Some("gone"), Some((0, 0)), one, false), None);
+        assert_eq!(left(None, Some((1920, 0)), one, false), Some(1920));
+        assert_eq!(left(None, Some((-1920, 0)), one, false), None);
+        // An added display is the last one.
+        assert_eq!(left(None, None, one, true), Some(3840));
+        assert_eq!(left(None, None, Some((1280, 720)), true), None);
+        // Only the size of all monitors together means all of them.
+        assert_eq!(left(None, None, one, false), None);
+        assert_eq!(left(None, None, Some((5760, 1080)), false), Some(0));
     }
 
     #[test]

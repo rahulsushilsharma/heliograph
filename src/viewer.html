@@ -35,7 +35,7 @@
     pc.ontrack = (e) => { video.srcObject = new MediaStream([e.track]); };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
-        status.textContent = canControl ? "Click to control" : "View only: remote interaction was not allowed";
+        status.textContent = canControl ? "Click to control" : "View only: the laptop gave no mouse and keyboard access";
         status.hidden = control;
       }
       if (["disconnected", "failed"].includes(pc.connectionState)) reconnect("Connection lost. Reconnecting.");
