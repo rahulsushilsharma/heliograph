@@ -1,0 +1,120 @@
+@font-face { font-family: Geist; font-weight: 400; font-display: swap; src: url(/fonts/Geist-Regular.woff2) format("woff2"); }
+@font-face { font-family: Geist; font-weight: 600; font-display: swap; src: url(/fonts/Geist-SemiBold.woff2) format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-display: swap; src: url(/fonts/GeistMono-Regular.woff2) format("woff2"); }
+
+/* The colors of the app. */
+:root {
+  color-scheme: light dark;
+  --bg: #f2ebdd; --surface: #fbf8f2; --text: #1c2841; --muted: #6b6558; --line: #e4daca;
+  --accent: #2f4a3a; --on-accent: #f2ebdd;
+  --ink: #1c2841; --ink-2: #26355a; --on-ink: #f2ebdd; --on-ink-muted: #a9b0c2;
+  --bezel: #0d1424; --sun: #ffb52e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0e0c; --surface: #1c1a17; --text: #f2ebdd; --muted: #9c9484; --line: #2c2924;
+    --accent: #c9a27a; --on-accent: #1a1612;
+    --ink: #1a2233; --ink-2: #26304a; --on-ink-muted: #8e97ad;
+    --bezel: #35322c;
+  }
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 1.0625rem/1.6 Geist, system-ui, sans-serif; }
+h1, h2, p, dl, dd, ol, pre, fieldset { margin: 0; }
+h1, h2 { font-weight: 600; letter-spacing: -.025em; line-height: 1.1; text-wrap: balance; }
+h1 { font-size: clamp(2.25rem, 5.2vw, 4rem); }
+h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); }
+a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+strong { font-weight: 600; }
+code { font-family: "Geist Mono", ui-monospace, monospace; font-size: .92em; }
+button, label:has(input), input[type=radio], input[type=range] { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; border-radius: 4px; }
+.wrap { width: min(100% - 2.5rem, 70rem); margin-inline: auto; }
+.skip { position: absolute; left: 1rem; top: -4rem; padding: .75rem 1rem; background: var(--surface); }
+.skip:focus { top: 1rem; z-index: 1; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; padding-block: 1rem; }
+.brand { display: flex; align-items: center; gap: .65rem; min-height: 2.75rem; font-weight: 600; text-decoration: none; }
+nav { display: flex; gap: 1.5rem; }
+nav a { display: flex; align-items: center; min-height: 2.75rem; text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+
+.hero { padding-block: clamp(1.5rem, 5vw, 4rem) clamp(4rem, 9vw, 7rem); }
+.pitch { display: grid; gap: 1.5rem 4rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-top: 1.5rem; }
+.actions a:not(.button) { display: flex; align-items: center; min-height: 2.75rem; }
+.button { padding: .8rem 1.4rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
+.button:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
+.button:active { transform: translateY(1px); }
+.small { margin-top: 1rem; color: var(--muted); font-size: .9375rem; }
+
+/* The demo: both screens show one desktop. --x is where the window is, in screen widths. */
+.demo { --x: .77; --w: .46; margin-top: clamp(2.5rem, 6vw, 4.5rem); }
+.devices { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: clamp(.5rem, 2vw, 1.5rem); touch-action: pan-y; }
+.device { position: relative; padding: clamp(5px, 1vw, 12px); background: var(--bezel); }
+.laptop { border-radius: clamp(8px, 1.4vw, 18px) clamp(8px, 1.4vw, 18px) 0 0; }
+.laptop::after { content: ""; position: absolute; inset: 100% -3% auto; height: clamp(6px, 1.2vw, 14px); border-radius: 2px 2px 12px 12px; background: var(--bezel); }
+.tablet { border-radius: clamp(8px, 1.8vw, 22px); }
+.screen { --at: var(--x); position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: clamp(3px, .6vw, 8px);
+  /* The light belongs to the window and falls on both screens, so they read as one space. */
+  background: radial-gradient(circle at calc((var(--at) + var(--w) / 2) * 100%) 56%, #4a5f94, var(--ink-2) 34%, #1c2841 72%); }
+[data-mode=extend] .tablet .screen { --at: calc(var(--x) - 1); }
+.window { position: absolute; left: calc(var(--at) * 100%); top: 22%; width: calc(var(--w) * 100%); height: 58%; border-radius: clamp(4px, .8vw, 10px); background: #fbf8f2; cursor: grab; }
+.window:active { cursor: grabbing; }
+.window::before { content: ""; position: absolute; right: 5%; top: 6%; width: 4%; aspect-ratio: 1; border-radius: 50%; background: #1c2841; }
+/* A rising sun, from the icon. */
+.window i { position: absolute; inset: 18% 0 0; overflow: hidden; border-radius: inherit; background: radial-gradient(circle at 50% 100%, var(--sun) 0 34%, #0000 34.6% 44%, #ffd58a 44.6% 52%, #0000 52.6% 62%, #ffe9c2 62.6% 68%, #0000 68.6%); }
+
+.controls { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem 3rem; margin-top: clamp(2rem, 4vw, 3rem); }
+.controls[hidden] { display: none; }
+fieldset { display: flex; flex-wrap: wrap; gap: 0 1.5rem; padding: 0; border: 0; }
+legend { padding: 0; color: var(--muted); font-size: .9375rem; }
+fieldset label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; }
+input { accent-color: var(--accent); }
+input[type=radio] { width: 1.15rem; height: 1.15rem; margin: 0; }
+.slide { flex: 0 1 22rem; color: var(--muted); font-size: .9375rem; }
+.slide input { display: block; width: 100%; height: 2.75rem; margin: 0; }
+
+.connect { display: grid; gap: 3rem; padding-bottom: clamp(4rem, 9vw, 7rem); }
+.connect ol { display: grid; gap: 1.25rem; margin-block: 2rem; padding-left: 1.5rem; }
+.connect li { padding-left: .5rem; }
+.connect li::marker { font-weight: 600; }
+.connect img { display: block; width: min(100%, 24rem); height: auto; margin-inline: auto; border-radius: 1.05rem; box-shadow: 0 0 0 1px var(--line), 0 24px 48px -24px rgb(28 40 65 / .4); }
+
+.does { padding-bottom: clamp(4rem, 9vw, 7rem); }
+.does dl { margin-block: 2rem; border-top: 1px solid var(--line); }
+.does dl div { display: grid; gap: .25rem 2rem; padding-block: 1.25rem; border-bottom: 1px solid var(--line); }
+.does dt { font-weight: 600; }
+.does dd, .does > p { max-width: 44rem; }
+
+.band { background: var(--ink); color: var(--on-ink); }
+.band :focus-visible { outline-color: var(--on-ink); }
+.install { display: grid; gap: 2rem 4rem; padding-block: clamp(3rem, 7vw, 5.5rem); }
+.install p { margin-top: 1rem; color: var(--on-ink-muted); }
+.install p a { color: var(--on-ink); }
+.code { min-width: 0; }
+pre { overflow-x: auto; padding: 1.25rem; border-radius: 14px; background: var(--ink-2); font-size: .9375rem; line-height: 1.7; }
+#copy { margin-top: 1rem; min-height: 2.75rem; padding: 0 1.2rem; border: 0; border-radius: 99px; background: var(--on-ink); color: #1c2841; font: 600 1rem Geist, system-ui, sans-serif; }
+#copy:hover { background: #fff; }
+#copy:active { transform: translateY(1px); }
+#copied { margin-left: 1rem; }
+
+.security { display: grid; gap: 1.5rem 4rem; padding-block: clamp(4rem, 9vw, 7rem); }
+.security p + p { margin-top: 1rem; }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 2rem; padding-block: 2rem 3rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9375rem; }
+footer a { display: inline-block; padding-block: .65rem; }
+.missing { padding-block: 20vh; }
+.missing p { margin-top: 1rem; }
+
+@media (min-width: 52rem) {
+  .pitch { grid-template-columns: 1.15fr 1fr; align-items: end; }
+  .connect { grid-template-columns: 1fr 24rem; align-items: center; gap: 5rem; }
+  .does dl div { grid-template-columns: 18rem 1fr; }
+  .install { grid-template-columns: 1fr 1.6fr; }
+  .security { grid-template-columns: 1fr 1.6fr; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

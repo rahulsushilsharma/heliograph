@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heliograph: use any browser as a wireless screen for your Linux laptop</title>
+<meta name="description" content="Mirror your Linux laptop or give it an extra display on any device with a browser, over your own Wi-Fi. Control the laptop from there. Free and open source, written in Rust.">
+<link rel="canonical" href="https://heliograph.rahulsharma.app/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://heliograph.rahulsharma.app/">
+<meta property="og:title" content="Heliograph: a wireless screen for your Linux laptop">
+<meta property="og:description" content="Any device with a browser becomes a mirrored or extra display, over your own Wi-Fi.">
+<meta property="og:image" content="https://heliograph.rahulsharma.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2ebdd">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0e0c">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/Geist-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/demo.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">Heliograph</a>
+  <nav aria-label="Main">
+    <a href="#install">Install</a>
+    <a href="#security">Security</a>
+    <a href="https://github.com/rahulsushilsharma/heliograph">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="wrap hero">
+    <div class="pitch">
+      <h1>Use any browser as a screen for your Linux laptop</h1>
+      <div>
+        <p>Heliograph mirrors your laptop, or gives it an extra display, on a tablet, a phone or another computer. It streams over your own Wi-Fi, and you can control the laptop from the other side. Only the laptop installs anything.</p>
+        <p class="actions">
+          <a class="button" href="https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.tar.gz">Download for Linux</a>
+          <a href="https://github.com/rahulsushilsharma/heliograph">Read the source</a>
+        </p>
+        <p class="small">Early version, free, MIT license. Needs Ubuntu 26.04 with GNOME on Wayland, x86-64.</p>
+      </div>
+    </div>
+
+    <div class="demo" id="demo" data-mode="extend">
+      <div class="devices" aria-hidden="true">
+        <div class="device laptop"><div class="screen"><div class="window"><i></i></div></div></div>
+        <div class="device tablet"><div class="screen"><div class="window"><i></i></div></div></div>
+      </div>
+      <div class="controls" hidden>
+        <fieldset>
+          <legend>What to share</legend>
+          <label><input type="radio" name="mode" value="extend" checked> Add a display</label>
+          <label><input type="radio" name="mode" value="mirror"> Mirror a monitor</label>
+        </fieldset>
+        <label class="slide">Drag the window, or use this slider
+          <input type="range" id="position" min="0" max="100" value="50">
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap connect" aria-labelledby="connect-title">
+    <div>
+      <h2 id="connect-title">Connect another device</h2>
+      <ol>
+        <li><strong>Start sharing.</strong> Choose to mirror a monitor or add a display.</li>
+        <li><strong>Approve it in the GNOME dialog.</strong> Switch on Allow Remote Interaction if the other device may use mouse and keyboard.</li>
+        <li><strong>Open the address on the other device,</strong> or scan the QR code. The browser warns about the certificate, because it comes from your laptop.</li>
+        <li><strong>Type the pairing code.</strong> Click the picture to take control.</li>
+      </ol>
+      <p>Prefer a terminal? The <code>heliograph</code> program does the same without the window.</p>
+    </div>
+    <picture>
+      <source srcset="/app-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="/app-light.webp" width="880" height="1400" loading="lazy" alt="The Heliograph app while it shares: the address to open, a pairing code, a QR code and the certificate fingerprint.">
+    </picture>
+  </section>
+
+  <section class="wrap does" aria-labelledby="does-title">
+    <h2 id="does-title">What it does</h2>
+    <dl>
+      <div><dt>Follows your Wi-Fi</dt><dd>The picture quality adapts to the speed of the network. On a slow one it skips frames instead of falling behind, and it reconnects by itself.</dd></div>
+      <div><dt>Keeps text sharp</dt><dd>As soon as the picture stands still, it is sent again in better quality.</dd></div>
+      <div><dt>Up to 60 frames per second</dt><dd>H.264 video, encoded on the GPU, or on the CPU if the GPU cannot.</dd></div>
+      <div><dt>Mouse, keyboard and touch</dt><dd>In full screen, Chrome and Edge also send Alt+Tab and the Windows key to the laptop.</dd></div>
+    </dl>
+    <p><strong>Not there yet:</strong> sound, clipboard, file transfer, and desktops other than GNOME. It is tested on one laptop with AMD graphics, and Chrome on Windows as the viewer. The <a href="https://github.com/rahulsushilsharma/heliograph/blob/main/PLAN.md">plan</a> lists what comes next.</p>
+  </section>
+
+  <section class="band" id="install" aria-labelledby="install-title">
+    <div class="wrap install">
+      <div>
+        <h2 id="install-title">Install</h2>
+        <p>For Ubuntu 26.04. The first command installs GStreamer parts that capture and encode the screen. The rest downloads Heliograph and opens it.</p>
+        <p>To add it to the app list, or to build it yourself, follow the <a href="https://github.com/rahulsushilsharma/heliograph#download">README</a>.</p>
+      </div>
+      <div class="code">
+        <pre id="commands" tabindex="0" aria-label="Install commands"><code>sudo apt install gstreamer1.0-pipewire \
+  gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-bad \
+  gstreamer1.0-plugins-extra
+
+curl -LO https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.tar.gz
+tar xzf heliograph-linux-x86_64.tar.gz
+cd heliograph-linux-x86_64
+./heliograph-app</code></pre>
+        <button type="button" id="copy" hidden>Copy commands</button>
+        <span role="status" id="copied"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap security" id="security" aria-labelledby="security-title">
+    <h2 id="security-title">Who can see your screen</h2>
+    <div>
+      <p>Only a device that typed the pairing code, unless you switch pairing off. Each code works once, and pairing ends when you stop sharing. There is no account and no cloud: the video goes straight from the laptop to the other device, encrypted.</p>
+      <p>A paired device can see everything on the shared screen and, if you allowed it, type on your laptop. Use Heliograph only on networks you trust.</p>
+      <p>To be sure that nobody sits in between, compare the certificate fingerprint in the browser with the one in the app before you accept it.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>A heliograph sends messages with a mirror and sunlight. This one sends your screen.</p>
+  <p>Made by <a href="https://rahulsharma.app">Rahul Sharma</a>. <a href="https://github.com/rahulsushilsharma/heliograph/issues">Report a problem</a></p>
+</footer>
+</body>
+</html>

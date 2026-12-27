@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://heliograph.rahulsharma.app/sitemap.xml
