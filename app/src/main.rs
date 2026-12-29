@@ -75,6 +75,7 @@ impl Panel {
                 extend: false,
                 software: false,
                 no_pairing: false,
+                no_clipboard: false,
                 port: PORT,
             },
             advanced: false,
@@ -228,6 +229,16 @@ impl Panel {
                             options.software,
                             cx.listener(|panel, _, _, cx| {
                                 panel.options.software ^= true;
+                                cx.notify();
+                            }),
+                        ))
+                        .child(switch(
+                            theme,
+                            "Share the clipboard",
+                            "Text you copy reaches both devices.",
+                            !options.no_clipboard,
+                            cx.listener(|panel, _, _, cx| {
+                                panel.options.no_clipboard ^= true;
                                 cx.notify();
                             }),
                         ))

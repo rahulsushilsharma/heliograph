@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod capture;
+mod clipboard;
 mod control;
 mod https;
 mod input;
@@ -19,7 +20,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::serve::IncomingStream;
 use tokio::net::UdpSocket;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use capture::{Screen, Source};
@@ -29,7 +30,7 @@ use pairing::Pairing;
 use viewer::Viewer;
 
 const PORT: u16 = 8471;
-const USAGE: &str = "usage: heliograph [--extend | --test-pattern] [--software] [--port PORT] [--no-pairing] [--control]";
+const USAGE: &str = "usage: heliograph [--extend | --test-pattern] [--software] [--port PORT] [--no-pairing] [--no-clipboard] [--control]";
 const PAIR_PAGE: &str = include_str!("pair.html");
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -39,6 +40,8 @@ struct Options {
     screen: Option<Screen>,
     /// Lets every device in without a code.
     no_pairing: bool,
+    /// Shares copied text with the viewer.
+    clipboard: bool,
     /// Encodes on the CPU even if the GPU can.
     software: bool,
     port: u16,
@@ -55,6 +58,8 @@ struct App {
     report: Report,
     source: Arc<Source>,
     input: mpsc::UnboundedSender<Input>,
+    /// Text copied on this computer.
+    copied: broadcast::Sender<String>,
     /// The page that watches, by the ID it chose.
     viewer: Mutex<Option<(String, JoinHandle<()>)>>,
 }
@@ -74,6 +79,7 @@ async fn main() -> Result<(), Error> {
     let mut options = Options {
         screen: Some(Screen::Mirror),
         no_pairing: false,
+        clipboard: true,
         software: false,
         port: PORT,
         report: Report { control: false },
@@ -84,6 +90,7 @@ async fn main() -> Result<(), Error> {
             "--extend" => options.screen = Some(Screen::Extend),
             "--test-pattern" => options.screen = None,
             "--no-pairing" => options.no_pairing = true,
+            "--no-clipboard" => options.clipboard = false,
             "--software" => options.software = true,
             "--control" => options.report.control = true,
             "--port" => {
@@ -110,6 +117,7 @@ async fn share(options: Options) -> Result<(), Error> {
     let Options {
         screen,
         no_pairing,
+        clipboard,
         software,
         port,
         report,
@@ -121,7 +129,7 @@ async fn share(options: Options) -> Result<(), Error> {
                     "Approve the screen in your desktop's dialog. For mouse and keyboard, also allow remote control there (on GNOME: \"Allow Remote Interaction\")."
                 );
             }
-            Source::desktop(kind)
+            Source::desktop(kind, clipboard)
                 .await
                 .map_err(|e| match e.downcast_ref() {
                     Some(ashpd::Error::Response(ResponseError::Cancelled)) => {
@@ -137,12 +145,17 @@ async fn share(options: Options) -> Result<(), Error> {
         report.say("view-only", "", "View only: no mouse or keyboard access.");
         page = page.replace("data-input=\"yes\"", "data-input=\"no\"");
     }
+    if remote.as_ref().is_none_or(|r| r.clipboard.is_none()) {
+        page = page.replace("data-clipboard=\"yes\"", "data-clipboard=\"no\"");
+    }
     let source = Arc::new(source);
     str0m::crypto::from_feature_flags().install_process_default();
 
     let ip = local_ip().await;
     let (listener, fingerprint) = https::Listener::bind(SocketAddr::new(ip, port)).await?;
     let (input, inputs) = mpsc::unbounded_channel();
+    // Only the newest text matters.
+    let copied = broadcast::Sender::new(1);
     let app = Arc::new(App {
         ip,
         page,
@@ -152,6 +165,7 @@ async fn share(options: Options) -> Result<(), Error> {
         report,
         source: source.clone(),
         input,
+        copied: copied.clone(),
         viewer: Mutex::new(None),
     });
     let address = format!("https://{ip}:{port}");
@@ -185,7 +199,7 @@ async fn share(options: Options) -> Result<(), Error> {
         served = axum::serve(listener, app).into_future() => served?,
         ended = async {
             match remote {
-                Some(remote) => remote.run(inputs).await,
+                Some(remote) => remote.run(inputs, copied).await,
                 None => std::future::pending().await,
             }
         } => {
@@ -274,9 +288,13 @@ async fn connect(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let input = app.input.clone();
+    let copied = app.copied.subscribe();
     let report = app.report;
     let task = tokio::spawn(async move {
-        if let Err(e) = viewer.run(encoder, input, || report.watch(peer)).await {
+        if let Err(e) = viewer
+            .run(encoder, input, copied, || report.watch(peer))
+            .await
+        {
             eprintln!("viewer stopped: {e}");
         }
     });
@@ -320,6 +338,7 @@ mod tests {
             report: Report { control: false },
             source: Arc::new(Source::TestPattern),
             input: mpsc::unbounded_channel().0,
+            copied: broadcast::Sender::new(1),
             viewer: Mutex::new(None),
         };
         app.no_pairing = true;

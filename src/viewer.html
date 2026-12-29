@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-input="yes">
+<html lang="en" data-input="yes" data-clipboard="yes">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Heliograph</title>
@@ -23,6 +23,7 @@
   const status = document.querySelector("p");
   const video = document.querySelector("video");
   const canControl = document.documentElement.dataset.input === "yes"; // Set by main.rs.
+  const hasClipboard = document.documentElement.dataset.clipboard === "yes"; // Also set by main.rs.
   const id = crypto.randomUUID();
   let pc;
   let channel;
@@ -32,6 +33,7 @@
     receiver.jitterBufferTarget = 0;
     channel = pc.createDataChannel("input");
     channel.onopen = sendSaver;
+    channel.onmessage = (e) => { copied = normal(e.data.slice(1)); takeCopied(); };
     pc.ontrack = (e) => { video.srcObject = new MediaStream([e.track]); };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
@@ -74,6 +76,8 @@
   let control = false;
   let held = 0;
   function setControl(on) {
+    clearTimeout(pasteTimer);
+    pasteKey = 0;
     if (control && !on) send(4);
     held = 0;
     control = on;
@@ -97,10 +101,13 @@
     if (!canControl || channel.readyState !== "open") return;
     setControl(true);
     if (locked) return;
-    status.textContent = "This browser keeps Alt+Tab for itself. Chrome and Edge can send it.";
+    notice("This browser keeps Alt+Tab for itself. Chrome and Edge can send it.");
+  });
+  function notice(text) {
+    status.textContent = text;
     status.hidden = false;
     setTimeout(() => { status.textContent = "Click to control"; status.hidden = control; }, 5000);
-  });
+  }
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) setControl(false); });
 
   function move(e) {
@@ -153,11 +160,64 @@
   const key = (down) => (e) => {
     const code = codes.indexOf(e.code) + 1;
     if (!control || !code) return;
+    sendPasteKey();
+    if (down && !e.repeat && isPaste(e)) {
+      // The browser now fires "paste". The key waits for it, so the text arrives first.
+      pasteKey = code;
+      pasteTimer = setTimeout(sendPasteKey, 200);
+      return;
+    }
     e.preventDefault();
     if (!e.repeat) send(3, code, down);
   };
   addEventListener("keydown", key(1));
   addEventListener("keyup", key(0));
+
+  // Text copied on the laptop that this device's clipboard still lacks. "" stands for something
+  // that is not text, such as a picture.
+  let copied;
+  // The text both clipboards had last. Sending it back would drop its formatting on the laptop.
+  let shared;
+  let pasteKey = 0;
+  let pasteTimer;
+  const normal = (text) => text.replaceAll("\r\n", "\n");
+  const isPaste = (e) => hasClipboard && (((e.ctrlKey || e.metaKey) && (e.code === "KeyV" || e.key.toLowerCase() === "v")) || (e.shiftKey && e.code === "Insert"));
+  function sendPasteKey() {
+    clearTimeout(pasteTimer);
+    if (pasteKey) send(3, pasteKey, 1);
+    pasteKey = 0;
+  }
+  // Browsers refuse this without focus, and some also without a click or key, so those try again.
+  async function takeCopied() {
+    const text = copied;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return;
+    }
+    shared = text;
+    if (copied === text) copied = undefined;
+  }
+  for (const type of ["focus", "pointerup", "keydown"]) addEventListener(type, takeCopied);
+  // From here on, this device's clipboard may be the newer one.
+  addEventListener("blur", () => { copied = undefined; });
+  addEventListener("paste", (e) => {
+    if (!control || !hasClipboard) return;
+    const text = normal(e.clipboardData.getData("text/plain"));
+    if (text && copied === undefined && text !== shared) {
+      const bytes = new TextEncoder().encode(`\x06${text}`);
+      if (bytes.length > pc.sctp.maxMessageSize) {
+        clearTimeout(pasteTimer);
+        pasteKey = 0;
+        notice("That text is too long to paste. The limit is 256 KB.");
+        return;
+      }
+      if (channel.readyState === "open") channel.send(bytes);
+      shared = text;
+    }
+    sendPasteKey();
+  });
 
   connect(false);
 </script>

@@ -2,12 +2,19 @@
 
 use std::collections::HashSet;
 use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use reis::ei;
 use reis::event::{Device, DeviceCapability, EiEvent, Region};
 use rustix::time::{ClockId, clock_gettime};
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::time::timeout;
+
+use crate::clipboard::Clipboard;
+
+/// How long keys wait for the desktop to take pasted text.
+const PASTE_TIMEOUT: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Press {
@@ -17,7 +24,7 @@ pub enum Press {
     Button(u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     /// Position on the display, 0.0 to 1.0 on each axis.
     Move(f64, f64),
@@ -25,6 +32,8 @@ pub enum Input {
     Scroll(f64, f64),
     Press(Press, bool),
     ReleaseAll,
+    /// Text for the clipboard. It comes before the keys that paste it.
+    Paste(String),
 }
 
 impl Input {
@@ -47,6 +56,8 @@ impl Input {
                 down @ 0..=1,
             ] => Self::Press(Press::Key(key.into()), down == 1),
             [4] => Self::ReleaseAll,
+            // 5 is for viewer.rs.
+            [6, ref text @ ..] => Self::Paste(str::from_utf8(text).ok()?.to_owned()),
             _ => return None,
         })
     }
@@ -56,6 +67,7 @@ impl Input {
 pub struct Remote {
     pub socket: UnixStream,
     pub display: Display,
+    pub clipboard: Option<Clipboard>,
 }
 
 /// What the desktop says about the shared display, to find it on input devices.
@@ -99,8 +111,22 @@ impl Display {
 }
 
 impl Remote {
-    /// Sends events to the desktop until the desktop closes the connection.
-    pub async fn run(self, mut inputs: mpsc::UnboundedReceiver<Input>) -> Result<(), reis::Error> {
+    /// Sends events to the desktop until the desktop closes the connection. Text that programs
+    /// there copy goes to `copied`.
+    pub async fn run(
+        self,
+        mut inputs: mpsc::UnboundedReceiver<Input>,
+        copied: broadcast::Sender<String>,
+    ) -> Result<(), reis::Error> {
+        let pastes = self.clipboard.map(|clipboard| {
+            let (pastes, received) = mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                if let Err(e) = clipboard.run(received, copied).await {
+                    eprintln!("clipboard stopped: {e}");
+                }
+            });
+            pastes
+        });
         let context = ei::Context::new(self.socket)?;
         let (connection, mut events) = context
             .handshake_tokio("heliograph", ei::handshake::ContextType::Sender)
@@ -129,6 +155,13 @@ impl Remote {
                     Some(_) => {}
                 },
                 Some(input) = inputs.recv() => {
+                    if let Input::Paste(text) = input {
+                        let (done, taken) = oneshot::channel();
+                        if pastes.as_ref().is_some_and(|p| p.send((text, done)).is_ok()) {
+                            let _ = timeout(PASTE_TIMEOUT, taken).await;
+                        }
+                        continue;
+                    }
                     for input in resolve(&mut held, input) {
                         if let Some(device) = devices.send(input, &self.display) {
                             let now = clock_gettime(ClockId::Monotonic);
@@ -209,7 +242,7 @@ impl Devices {
                 keyboard.key(key, state);
                 return Some(device.clone());
             }
-            Input::ReleaseAll => return None,
+            Input::ReleaseAll | Input::Paste(_) => return None,
         }
         self.pointer.clone()
     }
@@ -225,7 +258,7 @@ fn resolve(held: &mut HashSet<Press>, input: Input) -> Vec<Input> {
         Input::Press(press, true) => held.insert(press),
         Input::Press(press, false) => held.remove(&press),
         Input::ReleaseAll => return held.drain().map(|p| Input::Press(p, false)).collect(),
-        Input::Move(..) | Input::Scroll(..) => true,
+        Input::Move(..) | Input::Scroll(..) | Input::Paste(_) => true,
     };
     if send { vec![input] } else { Vec::new() }
 }
@@ -253,12 +286,17 @@ mod tests {
             Some(Input::Press(Press::Key(30), false))
         );
         assert_eq!(Input::parse(&[4]), Some(Input::ReleaseAll));
+        assert_eq!(
+            Input::parse("\x06né".as_bytes()),
+            Some(Input::Paste("né".into()))
+        );
         for bad in [
             &[][..],
             &[0, 1],
             &[2, 5, 1],
             &[3, 116, 1],
             &[3, 30, 2],
+            &[6, 255],
             &[9],
         ] {
             assert_eq!(Input::parse(bad), None, "{bad:?}");
@@ -309,8 +347,11 @@ mod tests {
             Input::Press(Press::Key(42), true),
             Input::Press(Press::Key(42), false),
         );
-        assert_eq!(resolve(&mut held, up), []);
-        assert_eq!(resolve(&mut held, down), [down]);
+        assert_eq!(resolve(&mut held, up.clone()), []);
+        assert_eq!(
+            resolve(&mut held, down.clone()),
+            std::slice::from_ref(&down)
+        );
         assert_eq!(resolve(&mut held, down), []);
         assert_eq!(resolve(&mut held, Input::ReleaseAll), [up]);
         assert_eq!(resolve(&mut held, Input::ReleaseAll), []);

@@ -6,11 +6,12 @@ Website: [heliograph.rahulsharma.app](https://heliograph.rahulsharma.app)
 
 - Mirrors a monitor, or adds a virtual one as extra space.
 - Sends mouse, keyboard and touch back to the laptop.
+- Shares copied text both ways.
 - H.264 at up to 60 frames per second, encoded on the GPU, or on the CPU if the GPU cannot.
 - Follows the speed of your Wi-Fi, reconnects by itself, and sharpens text as soon as the picture stands still.
 - Encrypted, with one-time pairing codes.
 
-**Early version.** It is tested on one laptop with AMD graphics, and Chrome on Windows as the viewer. There is no sound, clipboard or file transfer yet. See [PLAN.md](PLAN.md).
+**Early version.** It is tested on one laptop with AMD graphics, and Chrome on Windows as the viewer. There is no sound or file transfer yet. See [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -110,6 +111,8 @@ Open Heliograph from the app list, or run it in a terminal:
 
 **Full screen** also sends system keys such as Alt+Tab and the Windows key, in Chrome and Edge. Hold Esc to leave. Windows never hands over Ctrl+Alt+Del or Win+L.
 
+**Clipboard:** text you copy on the laptop can be pasted on the other device, and the other way round with Ctrl+V while you control the laptop. Pasting from a menu with the mouse uses the text from the last Ctrl+V. Only plain text up to 256 KB is shared, not pictures or files. It needs mouse and keyboard access, and on GNOME the switch **Allow Clipboard Access**, which is on by default.
+
 **Data saver** shows 30 frames per second instead of up to 60.
 
 One device can watch at a time. A new one takes over.
@@ -120,6 +123,7 @@ One device can watch at a time. A new one takes over.
 | `--software` | Encodes on the CPU, for when the GPU driver misbehaves |
 | `--port PORT` | Uses another port than 8471 |
 | `--test-pattern` | Streams a moving ball, without asking for the screen |
+| `--no-clipboard` | Keeps the clipboards apart |
 | `--no-pairing` | Lets everyone on the network in. Only for testing |
 | `--control` | For the desktop app: prints one event per line, and stops when its input closes |
 
@@ -127,7 +131,7 @@ If the page does not open or stays on "Connecting", check the laptop's firewall.
 
 ## Security
 
-A paired device can see your screen and, if you allowed it, type on your laptop. So use Heliograph only on networks you trust.
+A paired device can see your screen and, if you allowed it, type on your laptop. While it watches, it also gets the text you copy, except from password managers that mark it as secret. `--no-clipboard` turns that off. So use Heliograph only on networks you trust.
 
 - The certificate is self-signed, because no authority signs one for a private address. To rule out someone in between, compare the SHA-256 fingerprint in the browser with the one in the terminal or the app before you accept it.
 - A pairing code works once. Pairing lasts until Heliograph stops.

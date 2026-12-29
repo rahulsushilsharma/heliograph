@@ -5,15 +5,17 @@ use std::time::{Duration, Instant};
 
 use str0m::bwe::{Bitrate, BweKind};
 use str0m::change::SdpOffer;
+use str0m::channel::ChannelId;
 use str0m::format::Codec;
 use str0m::media::{MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::rtp::Extension;
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 use tokio::net::UdpSocket;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 
 use crate::capture::Encoder;
+use crate::clipboard::MAX_TEXT;
 use crate::input::Input as UserInput;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -51,6 +53,7 @@ impl Viewer {
             .set_extension(5, Extension::PlayoutDelay)
             .enable_bwe(Some(Bitrate::kbps(START_KBPS.into())))
             .set_bwe_smoothing(false)
+            .set_sctp_max_buffered_amount(MAX_TEXT + 1)
             .build(Instant::now());
         rtc.bwe()
             .set_bitrate(Bitrate::ZERO, Bitrate::kbps(MAX_KBPS.into()));
@@ -59,17 +62,19 @@ impl Viewer {
         Ok((Self { rtc, socket, local }, answer))
     }
 
-    /// Sends frames until the browser leaves or the encoder stops.
+    /// Sends frames, and text that was copied, until the browser leaves or the encoder stops.
     /// Calls `on_connect` once video can flow, and drops what it returned at the end.
     pub async fn run<T>(
         mut self,
         mut encoder: Encoder,
         input: mpsc::UnboundedSender<UserInput>,
+        mut copied: broadcast::Receiver<String>,
         on_connect: impl Fn() -> T,
     ) -> Result<(), Error> {
         let input = ReleaseOnDrop(input);
         let start = Instant::now();
         let mut video: Option<Mid> = None;
+        let mut channel: Option<ChannelId> = None;
         let mut connected = false;
         let mut _watching = None;
         let mut network_kbps = START_KBPS;
@@ -105,6 +110,7 @@ impl Viewer {
                                 encoder.set_bitrate(kbps);
                             }
                         }
+                        Event::ChannelOpen(id, _) => channel = Some(id),
                         Event::KeyframeRequest(_) => encoder.request_keyframe(),
                         Event::ChannelData(message) => {
                             if let [SAVER_MESSAGE, on] = message.data[..] {
@@ -158,6 +164,16 @@ impl Viewer {
                     encoder.request_frame();
                     requested = Instant::now();
                     waiting = true;
+                }
+                Ok(text) = copied.recv() => {
+                    if let Some(mut channel) = channel.and_then(|id| self.rtc.channel(id)) {
+                        // The first byte is for the page to drop: an empty message would block the channel.
+                        match channel.write(false, format!("\x06{text}").as_bytes()) {
+                            Ok(true) => {}
+                            Ok(false) => eprintln!("the network is too slow for the copied text"),
+                            Err(e) => eprintln!("cannot send the copied text: {e}"),
+                        }
+                    }
                 }
                 frame = encoder.frames.recv() => {
                     let Some(frame) = frame else { break };

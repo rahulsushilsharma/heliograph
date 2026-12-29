@@ -9,6 +9,7 @@ pub struct Options {
     pub extend: bool,
     pub software: bool,
     pub no_pairing: bool,
+    pub no_clipboard: bool,
     pub port: u16,
 }
 
@@ -58,6 +59,7 @@ impl Host {
             (options.extend, "--extend"),
             (options.software, "--software"),
             (options.no_pairing, "--no-pairing"),
+            (options.no_clipboard, "--no-clipboard"),
         ] {
             command.args(on.then_some(flag));
         }

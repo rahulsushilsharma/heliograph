@@ -4,7 +4,9 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::pin::pin;
 use std::process::Stdio;
+use std::sync::Arc;
 
+use ashpd::desktop::clipboard::Clipboard as ClipboardPortal;
 use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop, SelectDevicesOptions};
 use ashpd::desktop::screencast::{
     CursorMode, Screencast, SelectSourcesOptions, SourceType, Stream,
@@ -18,6 +20,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use crate::Error;
+use crate::clipboard::Clipboard;
 use crate::input::{Display, Remote};
 
 const WIDTH: u32 = 1920;
@@ -36,7 +39,7 @@ pub enum Source {
 
 /// The portal session. Not every desktop offers one with mouse and keyboard.
 pub enum Sharing {
-    Control(Session<RemoteDesktop>),
+    Control(Arc<Session<RemoteDesktop>>),
     View(Session<Screencast>),
 }
 
@@ -75,9 +78,10 @@ impl Encoder {
 }
 
 impl Source {
-    /// Asks the desktop for a screen, with mouse and keyboard if it can. Shows an approval dialog.
+    /// Asks the desktop for a screen, with mouse and keyboard if it can, and with the
+    /// clipboard if `clipboard` is set too. Shows an approval dialog.
     /// Returns no `Remote` if the desktop or the user did not allow input.
-    pub async fn desktop(kind: Screen) -> Result<(Self, Option<Remote>), Error> {
+    pub async fn desktop(kind: Screen, clipboard: bool) -> Result<(Self, Option<Remote>), Error> {
         let screencast = Screencast::new().await?;
         if kind == Screen::Extend
             && !screencast
@@ -96,11 +100,16 @@ impl Source {
             .set_persist_mode(PersistMode::DoNot);
         let (session, stream, input) = match remote_desktop().await {
             Some(remote) => {
-                let session = remote.create_session(Default::default()).await?;
+                let session = Arc::new(remote.create_session(Default::default()).await?);
                 let devices = SelectDevicesOptions::default()
                     .set_devices(DeviceType::KEYBOARD | DeviceType::POINTER);
                 remote.select_devices(&session, devices).await?;
                 screencast.select_sources(&session, options).await?;
+                let portal = if clipboard {
+                    request_clipboard(&session).await
+                } else {
+                    None
+                };
                 let selected = remote
                     .start(&session, None, Default::default())
                     .await?
@@ -115,6 +124,12 @@ impl Source {
                             input = Some(Remote {
                                 socket: socket.into(),
                                 display: display(&stream, kind),
+                                clipboard: portal.filter(|_| selected.is_clipboard_enabled()).map(
+                                    |portal| Clipboard {
+                                        portal,
+                                        session: session.clone(),
+                                    },
+                                ),
                             });
                         }
                         Err(e) => eprintln!("this desktop has no libei input: {e}"),
@@ -189,7 +204,7 @@ impl Source {
             } => {
                 let options = Default::default();
                 let fd = match session {
-                    Sharing::Control(s) => screencast.open_pipe_wire_remote(s, options).await?,
+                    Sharing::Control(s) => screencast.open_pipe_wire_remote(&**s, options).await?,
                     Sharing::View(s) => screencast.open_pipe_wire_remote(s, options).await?,
                 };
                 // Lets the child inherit it.
@@ -233,6 +248,13 @@ async fn remote_desktop() -> Option<RemoteDesktop> {
     let remote = RemoteDesktop::new().await.ok()?;
     let devices = remote.available_device_types().await.ok()?;
     (!devices.is_empty()).then_some(remote)
+}
+
+/// The portal for the clipboard, if this desktop has it. Only works before the session starts.
+async fn request_clipboard(session: &Session<RemoteDesktop>) -> Option<ClipboardPortal> {
+    let portal = ClipboardPortal::new().await.ok()?;
+    portal.request(session, Default::default()).await.ok()?;
+    Some(portal)
 }
 
 fn first(streams: &[Stream]) -> Result<Stream, ashpd::Error> {
