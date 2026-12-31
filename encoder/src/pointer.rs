@@ -23,6 +23,7 @@ use pipewire::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use pipewire::spa::param::video::{VideoFormat, VideoInfoRaw};
 use pipewire::spa::pod::serialize::PodSerializer;
 use pipewire::spa::pod::{ChoiceValue, Object, Pod, Property, Value, object, property};
+use pipewire::spa::support::system::IoFlags;
 use pipewire::spa::sys;
 use pipewire::spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Direction, Id, SpaTypes};
 use pipewire::stream::{StreamBox, StreamFlags, StreamState};
@@ -100,6 +101,11 @@ pub fn run(node: u32) -> Result<()> {
         StreamFlags::AUTOCONNECT | StreamFlags::DONT_RECONNECT,
         &mut [Pod::from_bytes(&any_video).ok_or("bad format")?],
     )?;
+    // Standard input is taken, so a host that crashed only shows as an output nobody reads. Without
+    // this, the program would stay until the pointer moves, or forever.
+    let _host = main_loop
+        .loop_()
+        .add_io(io::stdout(), IoFlags::ERR | IoFlags::HUP, |_| exit(0));
     main_loop.run();
     Ok(())
 }
