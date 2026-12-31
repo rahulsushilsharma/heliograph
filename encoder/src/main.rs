@@ -136,6 +136,11 @@ fn main() -> Result<()> {
         .and_downcast::<AppSink>()
         .ok_or("no output")?;
 
+    if codec.gpu && is_amd(&pipeline) {
+        let encoder = pipeline.by_name("encoder").ok_or("no encoder")?;
+        encoder.set_property("target-usage", 1u32);
+    }
+
     let gate = Arc::new(Gate::default());
     gate.install(&pipeline.by_name("gate").ok_or("no gate")?)?;
 
@@ -179,6 +184,17 @@ fn main() -> Result<()> {
         stdout.flush()?;
     }
     Err("the video source ended".into())
+}
+
+/// The fastest `target-usage` is 7 by the standard. AMD's driver reads it as a set of bits instead:
+/// there 1 is the fastest, and 7 takes twice as long. At 2560x1080 it only reached 44 fps.
+fn is_amd(pipeline: &gst::Pipeline) -> bool {
+    pipeline
+        .by_name("encoder")
+        .and_then(|encoder| encoder.property::<Option<String>>("device-path"))
+        .and_then(|path| Some(path.rsplit_once('/')?.1.to_owned()))
+        .and_then(|gpu| std::fs::read_to_string(format!("/sys/class/drm/{gpu}/device/vendor")).ok())
+        .is_some_and(|vendor| vendor.trim() == "0x1002")
 }
 
 /// Older versions of the PipeWire element leave the pointer out of the buffers, also for others.
