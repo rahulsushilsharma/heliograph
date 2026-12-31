@@ -16,8 +16,9 @@ use futures_util::StreamExt;
 use rustix::io::{FdFlags, fcntl_setfd};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::net::unix::pipe;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 use crate::Error;
 use crate::clipboard::Clipboard;
@@ -41,6 +42,8 @@ pub enum Source {
         mirror: Option<Mirror>,
         /// None if the pointer is part of the picture.
         pointer: Option<LastPointer>,
+        /// Ends once the programs of the last encoder are gone.
+        running: tokio::sync::Mutex<Option<JoinHandle<()>>>,
     },
 }
 
@@ -195,6 +198,7 @@ impl Source {
             added,
             mirror,
             pointer: has_pointer.then(LastPointer::default),
+            running: tokio::sync::Mutex::default(),
         };
         Ok((source, input))
     }
@@ -240,6 +244,7 @@ impl Source {
         let mut read_pointer = None;
         // Stays open until the child has started.
         let mut _screen = None;
+        let mut last_run = None;
         match self {
             Self::TestPattern => {
                 command.args(["test", &text(SIZE), "ball"]);
@@ -250,8 +255,17 @@ impl Source {
                 node,
                 added,
                 pointer: last,
+                running,
                 ..
             } => {
+                // The portal hangs for good if a program leaves the session bus while it opens the
+                // screen, and PipeWire connects each of ours to that bus.
+                let mut running = running.lock().await;
+                if let Some(task) = running.as_mut() {
+                    let _ = task.await;
+                    *running = None;
+                }
+                last_run = Some(running);
                 let fd = session.open(screencast).await?;
                 // Lets the child inherit it.
                 fcntl_setfd(&fd, FdFlags::empty())?;
@@ -284,15 +298,16 @@ impl Source {
         let mut stdout = child.stdout.take().ok_or("encoder has no stdout")?;
 
         let (tx, frames) = mpsc::channel(2);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
+            let mut reading = None;
             loop {
                 tokio::select! {
                     _ = tx.closed() => break,
                     frame = read_frame(&mut stdout) => match frame {
                         Ok(frame) => {
                             // Not earlier: the first reader of the screen picks its size and format.
-                            if let Some(reading) = read_pointer.take() {
-                                tokio::spawn(reading);
+                            if let Some(read) = read_pointer.take() {
+                                reading = Some(tokio::spawn(read));
                             }
                             if tx.send(frame).await.is_err() { break }
                         }
@@ -301,7 +316,13 @@ impl Source {
                 }
             }
             let _ = child.kill().await;
+            if let Some(reading) = reading {
+                let _ = reading.await;
+            }
         });
+        if let Some(mut last_run) = last_run {
+            *last_run = Some(task);
+        }
         Ok(Encoder {
             frames,
             pointer,
@@ -337,20 +358,24 @@ async fn forward_pointer(
     for message in known.into_iter().flatten() {
         let _ = updates.send(message);
     }
+    let mut child = match command.stdout(Stdio::piped()).kill_on_drop(true).spawn() {
+        Ok(child) => child,
+        Err(e) => return eprintln!("cannot read the pointer: {e}"),
+    };
     tokio::select! {
         _ = updates.closed() => {}
-        Err(e) = read_pointer(&mut command, &last, &updates) => {
+        Err(e) = read_pointer(&mut child, &last, &updates) => {
             eprintln!("cannot read the pointer: {e}");
         }
     }
+    let _ = child.kill().await;
 }
 
 async fn read_pointer(
-    command: &mut Command,
+    child: &mut Child,
     last: &LastPointer,
     updates: &mpsc::UnboundedSender<Vec<u8>>,
 ) -> io::Result<()> {
-    let mut child = command.stdout(Stdio::piped()).kill_on_drop(true).spawn()?;
     let mut stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
     loop {
         let message = read_frame(&mut stdout).await?;
