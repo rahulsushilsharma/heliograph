@@ -61,6 +61,7 @@ impl Mirror {
             let connectors: Vec<_> = layout.1.iter().map(|m| m.0.0.clone()).collect();
             // Otherwise the user changed the layout, or this did.
             if connectors != known {
+                known = connectors;
                 if let Some(monitors) = choose(&layout.1, &self.monitor, self.size) {
                     let area = (0, 0, self.scale, 0u32, true, monitors);
                     let none = HashMap::<&str, OwnedVariant>::new();
@@ -70,10 +71,11 @@ impl Mirror {
                         .call_method("ApplyMonitorsConfig", &request)
                         .await
                     {
-                        eprintln!("cannot mirror the monitor: {e}");
+                        eprintln!("cannot mirror the monitor yet: {e}");
+                        // The layout changed in the meantime, so another signal is on its way.
+                        known.clear();
                     }
                 }
-                known = connectors;
             }
             if changes.next().await.is_none() {
                 return Ok(());

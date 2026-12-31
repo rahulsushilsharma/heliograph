@@ -64,12 +64,13 @@ pub fn run(node: u32) -> Result<()> {
                 return;
             }
             reader.screen = (format.size().width, format.size().height);
-            let asked = bytes(wanted_data()).map(|data| {
-                let pod = Pod::from_bytes(&data).ok_or("bad request")?;
-                stream.update_params(&mut [pod])?;
-                Ok::<_, Box<dyn std::error::Error>>(())
+            let first = !std::mem::replace(&mut reader.has_format, true);
+            let asked = answer(param, first).and_then(|answer| {
+                let pods: Option<Vec<_>> = answer.iter().map(|a| Pod::from_bytes(a)).collect();
+                let mut pods = pods.ok_or("bad request")?;
+                stream.update_params(&mut pods).map_err(Into::into)
             });
-            if let Err(e) = asked.flatten() {
+            if let Err(e) = asked {
                 eprintln!("pointer: {e}");
                 exit(1);
             }
@@ -101,6 +102,22 @@ pub fn run(node: u32) -> Result<()> {
     )?;
     main_loop.run();
     Ok(())
+}
+
+/// What to ask for once the format is known.
+fn answer(format: &Pod, first: bool) -> Result<Vec<Vec<u8>>> {
+    let mut answer = vec![bytes(wanted_data())?];
+    if first {
+        // From now on only the format the encoder chose. When the monitors change, the desktop asks
+        // both readers again, and would give an open one another size, which ends the encoder.
+        // An object is its size, its type, the kind of object, and then what it is for.
+        let mut only = format.as_bytes().to_vec();
+        only.get_mut(12..16)
+            .ok_or("bad format")?
+            .copy_from_slice(&ParamType::EnumFormat.as_raw().to_ne_bytes());
+        answer.push(only);
+    }
+    Ok(answer)
 }
 
 /// Asks for the pointer next to each picture.
@@ -145,6 +162,7 @@ fn send(message: &[u8]) -> io::Result<()> {
 
 #[derive(Default)]
 struct Reader {
+    has_format: bool,
     /// Width and height of the picture.
     screen: (u32, u32),
     /// A program can hide the pointer with an empty picture.
@@ -229,7 +247,7 @@ fn plain_rgba(
     let mut plain = Vec::with_capacity(width * height * 4);
     for row in 0..height {
         let start = row * stride;
-        for pixel in data.get(start..start + width * 4)?.chunks_exact(4) {
+        for pixel in data.get(start..start + width * 4)?.as_chunks::<4>().0 {
             let opacity = u32::from(pixel[3]);
             let color = |i: usize| {
                 let color = u32::from(pixel[i]) * 255 + opacity / 2;
@@ -253,6 +271,19 @@ mod tests {
         assert_eq!(place(true, (1919, 1079), hd), [0, 1, 255, 255, 255, 255]);
         assert_eq!(place(false, (-5, 5000), hd), [0, 0, 0, 0, 255, 255]);
         assert_eq!(place(true, (3, 3), (0, 0)), [0, 1, 255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn keeps_to_the_first_format() {
+        let any = |kind: ParamType| {
+            let video = property!(FormatProperties::MediaType, Id, MediaType::Video);
+            bytes(object!(SpaTypes::ObjectParamFormat, kind, video)).unwrap()
+        };
+        let chosen = any(ParamType::Format);
+        let chosen = Pod::from_bytes(&chosen).unwrap();
+        let first = answer(chosen, true).unwrap();
+        assert_eq!(first[1], any(ParamType::EnumFormat));
+        assert_eq!(answer(chosen, false).unwrap(), first[..1]);
     }
 
     #[test]
