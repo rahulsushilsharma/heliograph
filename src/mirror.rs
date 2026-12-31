@@ -28,6 +28,8 @@ type Choice<'a> = (&'a str, &'a str, HashMap<&'a str, OwnedVariant>);
 
 pub struct Mirror {
     displays: Proxy<'static>,
+    /// Connector of the monitor.
+    monitor: String,
     /// Width and height of the monitor.
     pub size: (i32, i32),
     scale: f64,
@@ -43,6 +45,7 @@ impl Mirror {
         let (size, scale) = only_monitor(&layout)?;
         Some(Self {
             displays,
+            monitor: layout.1[0].0.0.clone(),
             size,
             scale,
         })
@@ -58,7 +61,7 @@ impl Mirror {
             let connectors: Vec<_> = layout.1.iter().map(|m| m.0.0.clone()).collect();
             // Otherwise the user changed the layout, or this did.
             if connectors != known {
-                if let Some(monitors) = choose(&layout.1, self.size) {
+                if let Some(monitors) = choose(&layout.1, &self.monitor, self.size) {
                     let area = (0, 0, self.scale, 0u32, true, monitors);
                     let none = HashMap::<&str, OwnedVariant>::new();
                     let request = (layout.0, TEMPORARY, vec![area], none);
@@ -79,10 +82,6 @@ impl Mirror {
     }
 }
 
-fn is_virtual(monitor: &Monitor) -> bool {
-    monitor.0.0.starts_with("Meta-")
-}
-
 fn is_current(mode: &Mode) -> bool {
     mode.6
         .get("is-current")
@@ -100,9 +99,15 @@ fn only_monitor((_, monitors, areas, _): &Layout) -> Option<((i32, i32), f64)> {
 }
 
 /// The monitors that show the same picture, each with its mode. Returns none if there is nothing
-/// to mirror, or if a second monitor came: that one stays extra space.
-fn choose(monitors: &[Monitor], size: (i32, i32)) -> Option<Vec<Choice<'_>>> {
-    let added = monitors.iter().filter(|m| is_virtual(m)).count();
+/// to mirror, or if a second monitor came: that one stays extra space. `mirrored` is the
+/// connector of the first monitor, which is itself virtual on a computer without a screen.
+fn choose<'a>(
+    monitors: &'a [Monitor],
+    mirrored: &str,
+    size: (i32, i32),
+) -> Option<Vec<Choice<'a>>> {
+    let is_virtual = |name: &str| name.starts_with("Meta-") && name != mirrored;
+    let added = monitors.iter().filter(|m| is_virtual(&m.0.0)).count();
     if added != 1 || monitors.len() > 2 {
         return None;
     }
@@ -153,7 +158,7 @@ mod tests {
         let added = monitor("Meta-0", &[("v", 1920, 1080)]);
         let hdmi = monitor("HDMI-1", &[("4k", 3840, 2160), ("hd", 1920, 1080)]);
         let chosen = |monitors: &[Monitor]| {
-            choose(monitors, hd).map(|all| {
+            choose(monitors, "HDMI-1", hd).map(|all| {
                 let names = all.iter().map(|(name, mode, _)| format!("{name} {mode}"));
                 names.collect::<Vec<_>>()
             })
@@ -168,5 +173,7 @@ mod tests {
         assert_eq!(chosen(&[hdmi.clone(), hdmi, added.clone()]), None);
         let small = monitor("DP-1", &[("s", 1280, 720)]);
         assert_eq!(chosen(&[small, added]), None, "no mode of that size");
+        let virtual_only = [both[1].clone()];
+        assert!(choose(&virtual_only, "Meta-0", hd).is_none(), "not added");
     }
 }
