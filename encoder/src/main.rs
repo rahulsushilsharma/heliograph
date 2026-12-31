@@ -5,6 +5,9 @@
 //! resolution of a virtual monitor. A leading `software` encodes on the CPU, which also happens when
 //! the GPU cannot.
 //!
+//! Two more ways to start it: `pointer NODE` is described in `pointer.rs`, and `has-pointer` ends
+//! with success if that works next to the encoder.
+//!
 //! Standard output carries H.264 frames, each after its length as a big endian u32.
 //! Standard input takes one command per line, and its end stops the program:
 //! - `frame`: encode the newest picture, or the next one if that was sent already
@@ -12,6 +15,8 @@
 //! - `bitrate KBPS`
 //! - `scale WIDTHxHEIGHT`, or `scale native`
 #![forbid(unsafe_code)]
+
+mod pointer;
 
 use std::error::Error;
 use std::io::{self, BufRead, Write};
@@ -78,6 +83,14 @@ const IDLE: Duration = Duration::from_millis(500);
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args[..] {
+        ["pointer", node] => return pointer::run(node.parse()?),
+        ["has-pointer"] => {
+            gst::init()?;
+            exit(i32::from(!keeps_pointer_data()));
+        }
+        _ => {}
+    }
     let (software, args) = match args[..] {
         ["software", ref rest @ ..] => (true, rest),
         ref all => (false, all),
@@ -166,6 +179,18 @@ fn main() -> Result<()> {
         stdout.flush()?;
     }
     Err("the video source ended".into())
+}
+
+/// Older versions of the PipeWire element leave the pointer out of the buffers, also for others.
+fn keeps_pointer_data() -> bool {
+    gst::Registry::get()
+        .find_plugin("pipewire")
+        .is_some_and(|plugin| is_since_1_6(&plugin.version()))
+}
+
+fn is_since_1_6(version: &str) -> bool {
+    let mut numbers = version.split('.').map_while(|n| n.parse::<u32>().ok());
+    (numbers.next(), numbers.next()) >= (Some(1), Some(6))
 }
 
 /// Lets one picture through to the encoder per request. Holding pictures back after encoding would
@@ -320,6 +345,20 @@ fn run(pipeline: &gst::Pipeline, codec: &Codec, gate: &Gate, command: &str) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_versions_with_pointer_data() {
+        for (version, known) in [
+            ("1.6.2", true),
+            ("1.10.0", true),
+            ("2.0", true),
+            ("1.4.9", false),
+            ("0.3.65", false),
+            ("", false),
+        ] {
+            assert_eq!(is_since_1_6(version), known, "{version}");
+        }
+    }
 
     #[test]
     fn sharpens_a_still_picture_then_slows_down() {

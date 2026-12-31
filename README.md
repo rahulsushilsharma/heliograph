@@ -7,6 +7,7 @@ Website: [heliograph.rahulsharma.app](https://heliograph.rahulsharma.app)
 - Mirrors a monitor, or adds a virtual one as extra space.
 - Sends mouse, keyboard and touch back to the laptop.
 - Shares copied text both ways.
+- Moves the mouse pointer without delay, on GNOME with PipeWire 1.6 or later.
 - H.264 at up to 60 frames per second, encoded on the GPU, or on the CPU if the GPU cannot.
 - Follows the speed of your Wi-Fi, reconnects by itself, and sharpens text as soon as the picture stands still.
 - Encrypted, with one-time pairing codes.
@@ -70,10 +71,10 @@ If it does not appear or start, log out and in once, so the desktop finds `~/.lo
 
 ## Build
 
-Needs Rust from [rustup](https://rustup.rs), which picks the right version by itself, and the GStreamer headers. On Ubuntu and Debian:
+Needs Rust from [rustup](https://rustup.rs), which picks the right version by itself, and the GStreamer and PipeWire headers. On Ubuntu and Debian:
 
 ```sh
-sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpipewire-0.3-dev libclang-dev
 cargo build --release
 ```
 

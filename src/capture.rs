@@ -1,10 +1,10 @@
 //! Portal capture, and the encoder program that turns it into H.264.
 
 use std::io;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::pin::pin;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ashpd::desktop::clipboard::Clipboard as ClipboardPortal;
 use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop, SelectDevicesOptions};
@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 
 use crate::Error;
 use crate::clipboard::Clipboard;
-use crate::input::{Display, Remote};
+use crate::input::{Display, Remote, on_gnome};
 use crate::mirror::Mirror;
 
 const SIZE: (i32, i32) = (1920, 1080);
@@ -39,8 +39,14 @@ pub enum Source {
         /// Of the display that sharing adds. None if it shares a monitor itself.
         added: Option<(i32, i32)>,
         mirror: Option<Mirror>,
+        /// None if the pointer is part of the picture.
+        pointer: Option<LastPointer>,
     },
 }
+
+/// The newest message of each kind from `heliograph-encoder pointer`, by its first byte. The
+/// desktop tells only about changes, so this is for viewers that come later.
+type LastPointer = Arc<Mutex<[Option<Vec<u8>>; 2]>>;
 
 /// The portal session. Not every desktop offers one with mouse and keyboard.
 pub enum Sharing {
@@ -59,6 +65,8 @@ pub enum Screen {
 /// A running encoder. It sends a frame per request, first a keyframe, and stops when this is dropped.
 pub struct Encoder {
     pub frames: mpsc::Receiver<Vec<u8>>,
+    /// Messages for the page, which draws the pointer. Empty if the pointer is in the picture.
+    pub pointer: mpsc::UnboundedReceiver<Vec<u8>>,
     commands: pipe::Sender,
 }
 
@@ -104,13 +112,23 @@ impl Source {
         {
             return Err(NO_EXTEND.into());
         }
+        let has_pointer = on_gnome()
+            && program()?
+                .arg("has-pointer")
+                .status()
+                .await
+                .is_ok_and(|s| s.success());
         let options = SelectSourcesOptions::default()
             .set_sources(if added.is_some() {
                 SourceType::VIRTUAL
             } else {
                 SourceType::MONITOR
             })
-            .set_cursor_mode(CursorMode::EMBEDDED)
+            .set_cursor_mode(if has_pointer {
+                CursorMode::METADATA
+            } else {
+                CursorMode::EMBEDDED
+            })
             .set_persist_mode(PersistMode::DoNot);
         let (session, stream, input) = match remote_desktop().await {
             Some(remote) => {
@@ -176,6 +194,7 @@ impl Source {
             node,
             added,
             mirror,
+            pointer: has_pointer.then(LastPointer::default),
         };
         Ok((source, input))
     }
@@ -211,13 +230,14 @@ impl Source {
         &self,
         software: bool,
     ) -> Result<Encoder, Box<dyn std::error::Error + Send + Sync>> {
-        let program = std::env::current_exe()?.with_file_name("heliograph-encoder");
-        let mut command = Command::new(&program);
+        let mut command = program()?;
         if software {
             command.arg("software");
         }
         let text = |(width, height)| format!("{width}x{height}");
         let mut scaled = None;
+        let (updates, pointer) = mpsc::unbounded_channel();
+        let mut read_pointer = None;
         // Stays open until the child has started.
         let mut _screen = None;
         match self {
@@ -229,13 +249,10 @@ impl Source {
                 session,
                 node,
                 added,
+                pointer: last,
                 ..
             } => {
-                let options = Default::default();
-                let fd = match session {
-                    Sharing::Control(s) => screencast.open_pipe_wire_remote(&**s, options).await?,
-                    Sharing::View(s) => screencast.open_pipe_wire_remote(s, options).await?,
-                };
+                let fd = session.open(screencast).await?;
                 // Lets the child inherit it.
                 fcntl_setfd(&fd, FdFlags::empty())?;
                 command.args(["pipewire", &fd.as_raw_fd().to_string(), &node.to_string()]);
@@ -244,6 +261,12 @@ impl Source {
                     scaled = smaller(size).map(text);
                 }
                 _screen = Some(fd);
+                if let Some(last) = last {
+                    let mut command = program()?;
+                    command.args(["pointer", &node.to_string()]);
+                    command.stdin(session.open(screencast).await?);
+                    read_pointer = Some(forward_pointer(command, last.clone(), updates));
+                }
             }
         }
         let mut child = command
@@ -251,7 +274,7 @@ impl Source {
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
+            .map_err(|e| format!("cannot start heliograph-encoder: {e}"))?;
         let stdin = child.stdin.take().ok_or("encoder has no stdin")?;
         let commands = pipe::Sender::from_owned_fd(stdin.into_owned_fd()?)?;
         if let Some(size) = scaled {
@@ -266,14 +289,76 @@ impl Source {
                 tokio::select! {
                     _ = tx.closed() => break,
                     frame = read_frame(&mut stdout) => match frame {
-                        Ok(frame) => if tx.send(frame).await.is_err() { break },
+                        Ok(frame) => {
+                            // Not earlier: the first reader of the screen picks its size and format.
+                            if let Some(reading) = read_pointer.take() {
+                                tokio::spawn(reading);
+                            }
+                            if tx.send(frame).await.is_err() { break }
+                        }
                         Err(e) => { eprintln!("encoder stopped: {e}"); break }
                     }
                 }
             }
             let _ = child.kill().await;
         });
-        Ok(Encoder { frames, commands })
+        Ok(Encoder {
+            frames,
+            pointer,
+            commands,
+        })
+    }
+}
+
+impl Sharing {
+    /// A new connection to the shared screen.
+    async fn open(&self, screencast: &Screencast) -> ashpd::Result<OwnedFd> {
+        let options = Default::default();
+        match self {
+            Self::Control(s) => screencast.open_pipe_wire_remote(&**s, options).await,
+            Self::View(s) => screencast.open_pipe_wire_remote(s, options).await,
+        }
+    }
+}
+
+/// The program that reads the screen. It is next to this one.
+fn program() -> io::Result<Command> {
+    let path = std::env::current_exe()?.with_file_name("heliograph-encoder");
+    Ok(Command::new(path))
+}
+
+/// Passes on what the pointer does until nobody wants it, first what is known from before.
+async fn forward_pointer(
+    mut command: Command,
+    last: LastPointer,
+    updates: mpsc::UnboundedSender<Vec<u8>>,
+) {
+    let known = last.lock().unwrap().clone();
+    for message in known.into_iter().flatten() {
+        let _ = updates.send(message);
+    }
+    tokio::select! {
+        _ = updates.closed() => {}
+        Err(e) = read_pointer(&mut command, &last, &updates) => {
+            eprintln!("cannot read the pointer: {e}");
+        }
+    }
+}
+
+async fn read_pointer(
+    command: &mut Command,
+    last: &LastPointer,
+    updates: &mpsc::UnboundedSender<Vec<u8>>,
+) -> io::Result<()> {
+    let mut child = command.stdout(Stdio::piped()).kill_on_drop(true).spawn()?;
+    let mut stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    loop {
+        let message = read_frame(&mut stdout).await?;
+        let kind = message.first().map_or(0, |&kind| usize::from(kind));
+        if let Some(slot) = last.lock().unwrap().get_mut(kind) {
+            *slot = Some(message.clone());
+        }
+        let _ = updates.send(message);
     }
 }
 

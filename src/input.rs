@@ -248,7 +248,7 @@ impl Devices {
     }
 }
 
-fn on_gnome() -> bool {
+pub fn on_gnome() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|names| names.split(':').any(|n| n == "GNOME"))
 }
 

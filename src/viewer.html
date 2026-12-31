@@ -7,6 +7,7 @@
   body { margin: 0; background: #000; color: #fff; font: 16px system-ui; }
   video { display: block; width: 100vw; height: 100vh; object-fit: contain; touch-action: none; }
   video.control { cursor: none; }
+  canvas { position: fixed; top: 0; left: 0; pointer-events: none; }
   p { position: fixed; bottom: 16px; left: 50%; translate: -50%; margin: 0; padding: 8px 12px; background: #000; pointer-events: none; }
   nav { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 8px; }
   button { padding: 8px 12px; border: 1px solid #fff; background: #000; color: #fff; font: inherit; cursor: pointer; }
@@ -14,6 +15,7 @@
   :fullscreen nav { display: none; }
 </style>
 <video autoplay muted playsinline aria-label="Remote display"></video>
+<canvas hidden></canvas>
 <p role="status">Connecting</p>
 <nav>
   <button type="button" id="saver" title="30 frames per second. Less work for this device and the network.">Data saver</button>
@@ -33,7 +35,12 @@
     receiver.jitterBufferTarget = 0;
     channel = pc.createDataChannel("input");
     channel.onopen = sendSaver;
-    channel.onmessage = (e) => { copied = normal(e.data.slice(1)); takeCopied(); };
+    channel.binaryType = "arraybuffer";
+    channel.onmessage = (e) => {
+      if (typeof e.data !== "string") return readPointer(e.data);
+      copied = normal(e.data.slice(1));
+      takeCopied();
+    };
     pc.ontrack = (e) => { video.srcObject = new MediaStream([e.track]); };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
@@ -82,6 +89,7 @@
     held = 0;
     control = on;
     video.classList.toggle("control", on);
+    showPointer();
     status.hidden = on;
   }
   addEventListener("blur", () => setControl(false));
@@ -110,8 +118,61 @@
   }
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) setControl(false); });
 
+  // The laptop's pointer, if the video lacks it. While this device's mouse controls the laptop, the
+  // browser's own pointer takes that shape, because it moves without delay. Otherwise the canvas
+  // shows where the laptop's pointer is. Messages are documented in pointer.rs.
+  const picture = document.querySelector("canvas");
+  let place;
+  let shape;
+  let hasMouse = true;
+  const videoScale = () => Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+  function readPointer(data) {
+    const view = new DataView(data);
+    if (view.getUint8(0) === 0) {
+      place = { visible: view.getUint8(1) === 1, x: view.getUint16(2) / 65535, y: view.getUint16(4) / 65535 };
+    } else {
+      const [left, top, width, height, screen] = [1, 3, 5, 7, 9].map((at) => view.getUint16(at));
+      shape = { left, top, width, height, screen, image: new ImageData(new Uint8ClampedArray(data, 11), width, height) };
+      drawPointer();
+    }
+    showPointer();
+  }
+  // As large as it is on the laptop, next to the picture.
+  function drawPointer() {
+    if (!shape || !video.videoWidth) return;
+    const scale = videoScale() * video.videoWidth / shape.screen;
+    const size = (length) => Math.max(1, Math.round(length * scale * devicePixelRatio));
+    [picture.width, picture.height] = [size(shape.width), size(shape.height)];
+    picture.style.width = `${picture.width / devicePixelRatio}px`;
+    const full = new OffscreenCanvas(shape.width, shape.height);
+    full.getContext("2d").putImageData(shape.image, 0, 0);
+    const context = picture.getContext("2d");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(full, 0, 0, picture.width, picture.height);
+    const [left, top] = [shape.left, shape.top].map((n) => Math.round(n * scale));
+    const url = `url(${picture.toDataURL()})`;
+    // Keeps the first one in browsers that do not know the sharper second one.
+    shape.cursors = [`${url} ${left} ${top}, default`, `image-set(${url} ${devicePixelRatio}x) ${left} ${top}, default`];
+    [shape.x, shape.y] = [shape.left * scale, shape.top * scale];
+  }
+  function showPointer() {
+    const own = control && hasMouse;
+    video.style.cursor = "";
+    if (own && place?.visible) for (const cursor of shape?.cursors ?? ["default"]) video.style.cursor = cursor;
+    picture.hidden = own || !place?.visible || !shape?.cursors;
+    if (picture.hidden) return;
+    const at = (box, size, part, point) => (box - size) / 2 + size * part - point;
+    const scale = videoScale();
+    const left = at(video.clientWidth, video.videoWidth * scale, place.x, shape.x);
+    const top = at(video.clientHeight, video.videoHeight * scale, place.y, shape.y);
+    picture.style.transform = `translate(${left}px, ${top}px)`;
+  }
+  const redrawPointer = () => { drawPointer(); showPointer(); };
+  addEventListener("resize", redrawPointer);
+  video.addEventListener("resize", redrawPointer);
+
   function move(e) {
-    const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+    const scale = videoScale();
     const at = (pos, box, size) => {
       const fraction = (pos - (box - size * scale) / 2) / (size * scale);
       return u16(Math.round(Math.min(1, Math.max(0, fraction)) * 65535));
@@ -121,6 +182,10 @@
   // Compares button state on every event, because a second mouse button only fires pointermove.
   function pointer(e) {
     if (!control || !e.isPrimary) return;
+    if (hasMouse !== (e.pointerType === "mouse")) {
+      hasMouse = !hasMouse;
+      showPointer();
+    }
     if (e.type === "pointerdown") video.setPointerCapture(e.pointerId);
     move(e);
     [[1, 0], [4, 1], [2, 2], [8, 3], [16, 4]].forEach(([mask, button]) => {

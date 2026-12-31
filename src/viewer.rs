@@ -75,6 +75,8 @@ impl Viewer {
         let start = Instant::now();
         let mut video: Option<Mid> = None;
         let mut channel: Option<ChannelId> = None;
+        // The newest pointer messages that still have to go out, by their first byte.
+        let mut pointer = [None, None];
         let mut connected = false;
         let mut _watching = None;
         let mut network_kbps = START_KBPS;
@@ -110,7 +112,10 @@ impl Viewer {
                                 encoder.set_bitrate(kbps);
                             }
                         }
-                        Event::ChannelOpen(id, _) => channel = Some(id),
+                        Event::ChannelOpen(id, _) => {
+                            channel = Some(id);
+                            self.send_pointer(channel, &mut pointer)?;
+                        }
                         Event::KeyframeRequest(_) => encoder.request_keyframe(),
                         Event::ChannelData(message) => {
                             if let [SAVER_MESSAGE, on] = message.data[..] {
@@ -175,6 +180,13 @@ impl Viewer {
                         }
                     }
                 }
+                Some(message) = encoder.pointer.recv() => {
+                    let kind = message.first().map_or(0, |&kind| usize::from(kind));
+                    if let Some(slot) = pointer.get_mut(kind) {
+                        *slot = Some(message);
+                    }
+                    self.send_pointer(channel, &mut pointer)?;
+                }
                 frame = encoder.frames.recv() => {
                     let Some(frame) = frame else { break };
                     waiting = false;
@@ -183,6 +195,24 @@ impl Viewer {
                     drained = drained.max(Instant::now())
                         + Duration::from_micros(bits * 1000 / u64::from(network_kbps));
                     self.send(video, start, frame)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps what the channel has no room for, until the next call.
+    fn send_pointer(
+        &mut self,
+        channel: Option<ChannelId>,
+        messages: &mut [Option<Vec<u8>>],
+    ) -> Result<(), Error> {
+        if let Some(mut channel) = channel.and_then(|id| self.rtc.channel(id)) {
+            for slot in messages {
+                if let Some(message) = slot
+                    && channel.write(true, message)?
+                {
+                    *slot = None;
                 }
             }
         }

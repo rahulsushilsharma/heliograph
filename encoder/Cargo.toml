@@ -7,3 +7,4 @@ license = "MIT"
 [dependencies]
 gstreamer = "0.25"
 gstreamer-app = "0.25"
+pipewire = "0.10.1"
