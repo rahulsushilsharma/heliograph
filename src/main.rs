@@ -5,6 +5,7 @@ mod clipboard;
 mod control;
 mod https;
 mod input;
+mod mirror;
 mod pairing;
 mod viewer;
 
@@ -149,6 +150,8 @@ async fn share(options: Options) -> Result<(), Error> {
         page = page.replace("data-clipboard=\"yes\"", "data-clipboard=\"no\"");
     }
     let source = Arc::new(source);
+    let mirrored = source.clone();
+    tokio::spawn(async move { mirrored.keep_mirroring().await });
     str0m::crypto::from_feature_flags().install_process_default();
 
     let ip = local_ip().await;

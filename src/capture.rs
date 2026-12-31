@@ -22,9 +22,12 @@ use tokio::sync::mpsc;
 use crate::Error;
 use crate::clipboard::Clipboard;
 use crate::input::{Display, Remote};
+use crate::mirror::Mirror;
 
-const WIDTH: u32 = 1920;
-const HEIGHT: u32 = 1080;
+const SIZE: (i32, i32) = (1920, 1080);
+/// The most pixels to send in full. The test laptop encodes 4K at 20 pictures per second, and 48
+/// if it shrinks them to 1080p first.
+const MAX_PIXELS: i32 = 2560 * 1440;
 const NO_EXTEND: &str = "this desktop cannot add a display, mirror a monitor instead";
 
 pub enum Source {
@@ -33,7 +36,9 @@ pub enum Source {
         screencast: Screencast,
         session: Sharing,
         node: u32,
-        kind: Screen,
+        /// Of the display that sharing adds. None if it shares a monitor itself.
+        added: Option<(i32, i32)>,
+        mirror: Option<Mirror>,
     },
 }
 
@@ -45,7 +50,7 @@ pub enum Sharing {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Screen {
-    /// A monitor the user picks in the dialog.
+    /// What a monitor shows. With several, the user picks one in the dialog.
     Mirror,
     /// A new virtual monitor.
     Extend,
@@ -83,7 +88,15 @@ impl Source {
     /// Returns no `Remote` if the desktop or the user did not allow input.
     pub async fn desktop(kind: Screen, clipboard: bool) -> Result<(Self, Option<Remote>), Error> {
         let screencast = Screencast::new().await?;
-        if kind == Screen::Extend
+        let mirror = match kind {
+            Screen::Mirror => Mirror::new().await,
+            Screen::Extend => None,
+        };
+        let added = match kind {
+            Screen::Mirror => mirror.as_ref().map(|m| m.size),
+            Screen::Extend => Some(SIZE),
+        };
+        if added.is_some()
             && !screencast
                 .available_source_types()
                 .await?
@@ -92,9 +105,10 @@ impl Source {
             return Err(NO_EXTEND.into());
         }
         let options = SelectSourcesOptions::default()
-            .set_sources(match kind {
-                Screen::Mirror => SourceType::MONITOR,
-                Screen::Extend => SourceType::VIRTUAL,
+            .set_sources(if added.is_some() {
+                SourceType::VIRTUAL
+            } else {
+                SourceType::MONITOR
             })
             .set_cursor_mode(CursorMode::EMBEDDED)
             .set_persist_mode(PersistMode::DoNot);
@@ -123,7 +137,7 @@ impl Source {
                         Ok(socket) => {
                             input = Some(Remote {
                                 socket: socket.into(),
-                                display: display(&stream, kind),
+                                display: display(&stream, added.is_some()),
                                 clipboard: portal.filter(|_| selected.is_clipboard_enabled()).map(
                                     |portal| Clipboard {
                                         portal,
@@ -148,7 +162,7 @@ impl Source {
                 (Sharing::View(session), stream, None)
             }
         };
-        if kind == Screen::Extend
+        if added.is_some()
             && stream
                 .source_type()
                 .is_some_and(|t| t != SourceType::VIRTUAL)
@@ -160,9 +174,22 @@ impl Source {
             screencast,
             session,
             node,
-            kind,
+            added,
+            mirror,
         };
         Ok((source, input))
+    }
+
+    /// Keeps the added display the same as the monitor, if that is how this mirrors.
+    pub async fn keep_mirroring(&self) {
+        if let Self::Desktop {
+            mirror: Some(mirror),
+            ..
+        } = self
+            && let Err(e) = mirror.keep().await
+        {
+            eprintln!("cannot mirror the monitor: {e}");
+        }
     }
 
     /// Waits until the desktop ends the session, for example from the "stop sharing" button.
@@ -189,18 +216,20 @@ impl Source {
         if software {
             command.arg("software");
         }
-        let size = format!("{WIDTH}x{HEIGHT}");
+        let text = |(width, height)| format!("{width}x{height}");
+        let mut scaled = None;
         // Stays open until the child has started.
         let mut _screen = None;
         match self {
             Self::TestPattern => {
-                command.args(["test", &size, "ball"]);
+                command.args(["test", &text(SIZE), "ball"]);
             }
             Self::Desktop {
                 screencast,
                 session,
                 node,
-                kind,
+                added,
+                ..
             } => {
                 let options = Default::default();
                 let fd = match session {
@@ -210,8 +239,9 @@ impl Source {
                 // Lets the child inherit it.
                 fcntl_setfd(&fd, FdFlags::empty())?;
                 command.args(["pipewire", &fd.as_raw_fd().to_string(), &node.to_string()]);
-                if *kind == Screen::Extend {
-                    command.arg(size);
+                if let Some(size) = *added {
+                    command.arg(text(size));
+                    scaled = smaller(size).map(text);
                 }
                 _screen = Some(fd);
             }
@@ -224,6 +254,10 @@ impl Source {
             .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
         let stdin = child.stdin.take().ok_or("encoder has no stdin")?;
         let commands = pipe::Sender::from_owned_fd(stdin.into_owned_fd()?)?;
+        if let Some(size) = scaled {
+            commands.writable().await?;
+            commands.try_write(format!("scale {size}\n").as_bytes())?;
+        }
         let mut stdout = child.stdout.take().ok_or("encoder has no stdout")?;
 
         let (tx, frames) = mpsc::channel(2);
@@ -261,12 +295,23 @@ fn first(streams: &[Stream]) -> Result<Stream, ashpd::Error> {
     streams.first().cloned().ok_or(ashpd::Error::NoResponse)
 }
 
-fn display(stream: &Stream, kind: Screen) -> Display {
+/// The size to send a large display in, with the same shape. None if it is small enough.
+fn smaller((width, height): (i32, i32)) -> Option<(i32, i32)> {
+    if width * height <= MAX_PIXELS {
+        return None;
+    }
+    let scale = (f64::from(SIZE.0) / f64::from(width)).min(f64::from(SIZE.1) / f64::from(height));
+    // The encoder takes only even sizes.
+    let even = |n: i32| (f64::from(n) * scale / 2.0).round() as i32 * 2;
+    Some((even(width), even(height)))
+}
+
+fn display(stream: &Stream, added: bool) -> Display {
     Display {
         id: stream.mapping_id().map(str::to_owned),
         position: stream.position(),
         size: stream.size(),
-        added: kind == Screen::Extend,
+        added,
     }
 }
 
@@ -289,6 +334,15 @@ async fn read_frame(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Vec<u8>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shrinks_only_large_displays() {
+        assert_eq!(smaller((1920, 1080)), None);
+        assert_eq!(smaller((2560, 1440)), None);
+        assert_eq!(smaller((3840, 2160)), Some((1920, 1080)));
+        assert_eq!(smaller((3840, 1600)), Some((1920, 800)));
+        assert_eq!(smaller((2160, 3840)), Some((608, 1080)));
+    }
 
     #[tokio::test]
     async fn reads_frames_and_rejects_bad_lengths() {

@@ -376,7 +376,7 @@ impl Panel {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(text!("Approve it in your desktop's dialog")),
                     )
-                    .child(text!("1. Pick the monitor."))
+                    .child(text!("1. Pick the monitor, if it asks for one."))
                     .child(text!(
                         "2. Allow remote control. On GNOME, switch on Allow Remote Interaction. Without it, the other device can only watch."
                     ))

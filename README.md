@@ -27,6 +27,8 @@ A 64-bit x86 Linux from 2024 or later, with a Wayland desktop. X11 does not work
 
 Plasma 6.6 mirrors all monitors together as one picture if there are several.
 
+On GNOME with one monitor, you can unplug that monitor while you mirror it. The picture stays, and everything open moves along. Elsewhere, or with several monitors, unplugging the mirrored one ends the picture until you share again.
+
 Heliograph also needs a few GStreamer packages, which capture and encode the screen:
 
 ```sh
@@ -104,7 +106,7 @@ Open Heliograph from the app list, or run it in a terminal:
 ./target/release/heliograph
 ```
 
-1. In your desktop's dialog, pick the monitor and allow remote control. On GNOME that is the switch **Allow Remote Interaction**. Without it the display is view only.
+1. In your desktop's dialog, pick the monitor if it asks for one, and allow remote control. On GNOME that is the switch **Allow Remote Interaction**. Without it the display is view only.
 2. On the other device, in the same network, open the printed `https://` address.
 3. Accept the certificate warning. See [Security](#security) for why it appears.
 4. Type the pairing code, then click the picture to take control. Switching to another window gives control back.
