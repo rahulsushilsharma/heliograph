@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-input="yes" data-clipboard="yes">
+<html lang="en" data-input="yes" data-clipboard="yes" data-page="">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Heliograph</title>
@@ -26,7 +26,7 @@
   const video = document.querySelector("video");
   const canControl = document.documentElement.dataset.input === "yes"; // Set by main.rs.
   const hasClipboard = document.documentElement.dataset.clipboard === "yes"; // Also set by main.rs.
-  const id = crypto.randomUUID();
+  const id = `${crypto.randomUUID()}&${document.documentElement.dataset.page}`; // The page's ID is set by main.rs too.
   let pc;
   let channel;
 
@@ -52,7 +52,7 @@
     try {
       await pc.setLocalDescription();
       const res = await fetch(`/connect?${id}${retry ? "&retry" : ""}`, { method: "POST", body: pc.localDescription.sdp, signal: AbortSignal.timeout(10000) });
-      if (res.status === 401) return location.reload(); // Shows the pairing page.
+      if (res.status === 401) return location.reload(); // Shows the pairing page, or a newer version of this one.
       const body = await res.text();
       if (res.status === 409) {
         setControl(false);

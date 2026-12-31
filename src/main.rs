@@ -9,6 +9,7 @@ mod mirror;
 mod pairing;
 mod viewer;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -53,6 +54,8 @@ struct App {
     ip: IpAddr,
     /// The viewer page.
     page: String,
+    /// Changes with the page.
+    page_id: String,
     pairing: Pairing,
     no_pairing: bool,
     software: bool,
@@ -149,6 +152,10 @@ async fn share(options: Options) -> Result<(), Error> {
     if remote.as_ref().is_none_or(|r| r.clipboard.is_none()) {
         page = page.replace("data-clipboard=\"yes\"", "data-clipboard=\"no\"");
     }
+    let mut hash = DefaultHasher::new();
+    page.hash(&mut hash);
+    let page_id = format!("{:x}", hash.finish());
+    page = page.replace("data-page=\"\"", &format!("data-page=\"{page_id}\""));
     let source = Arc::new(source);
     let mirrored = source.clone();
     tokio::spawn(async move { mirrored.keep_mirroring().await });
@@ -162,6 +169,7 @@ async fn share(options: Options) -> Result<(), Error> {
     let app = Arc::new(App {
         ip,
         page,
+        page_id,
         pairing: Pairing::new(),
         no_pairing,
         software,
@@ -255,7 +263,7 @@ async fn pair(State(app): State<Arc<App>>, form: String) -> Response {
 
 /// Swaps an SDP offer for an answer. A new viewer replaces the current one, but a page that only
 /// reconnects does not, or two open pages would keep taking the screen from each other.
-/// The query is the page's ID, plus `&retry` when it reconnects.
+/// The query is the ID the page chose, `&` and its `page_id`, plus `&retry` when it reconnects.
 async fn connect(
     State(app): State<Arc<App>>,
     ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
@@ -270,6 +278,13 @@ async fn connect(
     let (id, retry) = match query.strip_suffix("&retry") {
         Some(id) => (id, true),
         None => (query.as_str(), false),
+    };
+    // An open page reconnects by itself, also to a newer host, which may talk to it differently.
+    let Some(id) = id.strip_suffix(&format!("&{}", app.page_id)) else {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "reload to get the new page".into(),
+        ));
     };
     let (viewer, answer) = Viewer::accept(app.ip, &offer)
         .await
@@ -319,12 +334,12 @@ async fn local_ip() -> IpAddr {
 mod tests {
     use super::*;
 
-    async fn offer(app: &Arc<App>, headers: HeaderMap) -> StatusCode {
+    async fn offer(app: &Arc<App>, headers: HeaderMap, query: &str) -> StatusCode {
         let result = connect(
             State(app.clone()),
             ConnectInfo(Peer(Ipv4Addr::LOCALHOST.into())),
             headers,
-            RawQuery(None),
+            RawQuery(Some(query.into())),
             "bad offer".into(),
         );
         result.await.unwrap_err().0
@@ -335,6 +350,7 @@ mod tests {
         let mut app = App {
             ip: Ipv4Addr::LOCALHOST.into(),
             page: "viewer".into(),
+            page_id: "new".into(),
             pairing: Pairing::new(),
             no_pairing: false,
             software: false,
@@ -354,7 +370,8 @@ mod tests {
             index(State(app.clone()), stranger.clone()).await.0,
             PAIR_PAGE
         );
-        assert_eq!(offer(&app, stranger).await, StatusCode::UNAUTHORIZED);
+        let refused = offer(&app, stranger, "id&new").await;
+        assert_eq!(refused, StatusCode::UNAUTHORIZED);
 
         let refused = pair(State(app.clone()), "code=wrong".into()).await;
         assert_eq!(refused.status(), StatusCode::FORBIDDEN);
@@ -366,6 +383,14 @@ mod tests {
         let paired = HeaderMap::from_iter([(header::COOKIE, session.parse().unwrap())]);
         assert_eq!(index(State(app.clone()), paired.clone()).await.0, "viewer");
         // Past the pairing check, so the broken offer itself is refused.
-        assert_eq!(offer(&app, paired).await, StatusCode::BAD_REQUEST);
+        for query in ["id&new", "id&new&retry"] {
+            let refused = offer(&app, paired.clone(), query).await;
+            assert_eq!(refused, StatusCode::BAD_REQUEST);
+        }
+        // Pages from another version have to reload.
+        for query in ["", "id", "id&retry", "id&old&retry"] {
+            let refused = offer(&app, paired.clone(), query).await;
+            assert_eq!(refused, StatusCode::UNAUTHORIZED);
+        }
     }
 }
