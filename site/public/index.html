@@ -99,28 +99,20 @@
     <div class="wrap install">
       <div>
         <h2 id="install-title">Install</h2>
-        <p>The first command installs GStreamer parts that capture and encode the screen. The rest downloads Heliograph and opens it.</p>
-        <p>The app uses GTK 4, which GNOME brings along. On other desktops, also install <code>libgtk-4-1</code>, or <code>gtk4</code> on Fedora and Arch Linux.</p>
-        <p>To see which desktops work, add it to the app list, or build it yourself, follow the <a href="https://github.com/rahulsushilsharma/heliograph#requirements">README</a>.</p>
+        <p>On Ubuntu 24.04 or later, Mint 22 and Debian 13, <code>apt</code> also installs the parts Heliograph needs. Then open Heliograph from the app list. For a new version, run the same commands again.</p>
+        <p>On Fedora and Arch Linux, the first command installs GStreamer parts that capture and encode the screen. The rest downloads Heliograph and opens it. The app uses GTK 4, which GNOME brings along. On other desktops, also install <code>gtk4</code>.</p>
+        <p>To see which desktops work, add the Fedora or Arch Linux download to the app list, or build it yourself, follow the <a href="https://github.com/rahulsushilsharma/heliograph#requirements">README</a>.</p>
       </div>
       <div class="code">
         <label class="system" hidden>Your system
           <select id="system">
-            <option value="ubuntu">Ubuntu 26.04</option>
-            <option value="debian">Ubuntu 24.04, Mint 22, Debian 13</option>
+            <option value="deb">Ubuntu, Mint, Debian</option>
             <option value="fedora">Fedora</option>
             <option value="arch">Arch Linux</option>
           </select>
         </label>
-        <pre id="commands" tabindex="0" aria-label="Install commands"><code><span id="packages">sudo apt install gstreamer1.0-pipewire \
-  gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-bad \
-  gstreamer1.0-plugins-extra</span>
-
-curl -LO https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.tar.gz
-tar xzf heliograph-linux-x86_64.tar.gz
-cd heliograph-linux-x86_64
-./heliograph-app</code></pre>
+        <pre id="commands" tabindex="0" aria-label="Install commands"><code>curl -LO https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.deb
+sudo apt install ./heliograph-linux-x86_64.deb</code></pre>
         <button type="button" id="copy" hidden>Copy commands</button>
         <span role="status" id="copied"></span>
       </div>
