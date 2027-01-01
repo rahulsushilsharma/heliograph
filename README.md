@@ -2,7 +2,7 @@
 
 Use any device with a browser as a wireless screen for your Linux laptop, and control the laptop from it. The other device needs no app. Heliograph is a small Rust program that streams over your own network, with no account and no cloud.
 
-Website: [heliograph.rahulsharma.app](https://heliograph.rahulsharma.app)
+Website: [heliograph.rahulsharma.app](https://heliograph.rahulsharma.app). Article: [98% of my screen stream was padding](https://heliograph.rahulsharma.app/padding).
 
 - Mirrors a monitor, or adds a virtual one as extra space.
 - Sends mouse, keyboard and touch back to the laptop.
@@ -141,16 +141,15 @@ A paired device can see your screen and, if you allowed it, type on your laptop.
 - The certificate is self-signed, because no authority signs one for a private address. To rule out someone in between, compare the SHA-256 fingerprint in the browser with the one in the terminal or the app before you accept it.
 - A pairing code works once. Pairing lasts until Heliograph stops.
 - The key and certificate are kept in `~/.local/share/heliograph/`.
-- All code that faces the network is Rust, apart from the cryptography in `ring`. GStreamer, which is C, runs in the separate encoder program.
+- All code that faces the network is Rust, apart from the cryptography in `ring` and `aws-lc`. GStreamer, which is C, runs in the separate encoder program.
 
 Report security problems privately through the **Security** tab on GitHub, not in a public issue.
 
 ## Test
 
 ```sh
-cargo test --workspace                       # everything, encoding on the CPU
+cargo test --workspace                       # everything with the app, encoding on the CPU
 GPU=1 cargo test -p heliograph-encoder       # the encoder tests on the GPU
-cd app && cargo test                         # the desktop app
 ```
 
 ## License

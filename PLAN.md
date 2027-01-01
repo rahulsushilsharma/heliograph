@@ -19,4 +19,4 @@
 
 ## Risks
 - File transfer, clipboard and Tailscale give a paired device more reach. Each gets its own off switch, and uploads stay inside one folder.
-- The program will grow past today's 6 MB.
+- The programs will grow past today's 7 MB.

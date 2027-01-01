@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>98% of my screen stream was padding: Heliograph</title>
+<meta name="description" content="Why a wireless screen for Linux sent 23 Mbit/s to show a moving ball, how two encoder settings brought it to 0.5, and how the desktop app went from 16 MB to 0.46 MB.">
+<link rel="canonical" href="https://heliograph.rahulsharma.app/padding">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://heliograph.rahulsharma.app/padding">
+<meta property="og:title" content="98% of my screen stream was padding">
+<meta property="og:description" content="Two encoder settings took a test stream from 23 Mbit/s to 0.5, with the same picture.">
+<meta property="og:image" content="https://heliograph.rahulsharma.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="article:published_time" content="2027-01-01">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2ebdd">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0e0c">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/Geist-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">Heliograph</a>
+  <nav aria-label="Main">
+    <a href="/#install">Install</a>
+    <a href="/padding" aria-current="page">Article</a>
+    <a href="https://github.com/rahulsushilsharma/heliograph">GitHub</a>
+  </nav>
+</header>
+
+<main id="main" class="wrap">
+  <article class="article">
+    <h1>98% of my screen stream was padding</h1>
+    <p class="small">By <a href="https://rahulsharma.app">Rahul Sharma</a>, <time datetime="2027-01-01">1 January 2027</time></p>
+
+    <p>Heliograph turns any browser into a wireless screen for a Linux laptop. In a test, it sent 23 Mbit/s to show a ball moving over a black background. That picture should need almost nothing, so I went looking for where the data came from.</p>
+
+    <h2>Counting the bytes</h2>
+    <p>H.264 video is a row of small units, and every unit says in its first byte what it is: settings, a full picture, or a change to the last one. I added up the bytes of each type. At 2560x1080 with a limit of 40 Mbit/s, 98.4% of them were type 12, which is filler. A decoder throws those away.</p>
+    <p>The encoder ran at a constant bitrate. With AMD graphics on Linux, the driver takes that literally: if a frame needs 500 bytes and its share of the bitrate is 40,000, it fills up the rest. That is useful for broadcasting over a fixed channel. Over Wi-Fi, my program encrypted the filler, sent it, and sent it again when it got lost.</p>
+
+    <h2>The fix</h2>
+    <pre tabindex="0" aria-label="Encoder settings"><code>rate-control=vbr target-percentage=100</code></pre>
+    <p>This asks for a variable bitrate whose target is 100% of the maximum. The limit stays where it was, and the filler is gone. You can repeat the test with GStreamer on a laptop with AMD graphics:</p>
+    <pre tabindex="0" aria-label="Test commands"><code>clip() {
+  gst-launch-1.0 -q videotestsrc num-buffers=300 pattern=ball \
+    ! video/x-raw,width=1920,height=1080,framerate=60/1 ! videoconvert \
+    ! vah264enc bitrate=20000 rate-control=$1 $2 \
+    ! video/x-h264,stream-format=byte-stream ! filesink location=$1.h264
+}
+clip cbr
+clip vbr target-percentage=100
+ls -l cbr.h264 vbr.h264</code></pre>
+    <figure>
+      <dl class="bars">
+        <dt>Constant bitrate: 10,000,214 bytes</dt>
+        <dd><svg viewBox="0 0 1000 32" preserveAspectRatio="none" aria-hidden="true"><rect class="filler" width="1000" height="32"/><rect class="picture" width="15.7" height="32"/></svg></dd>
+        <dt>Variable bitrate: 156,556 bytes</dt>
+        <dd><svg viewBox="0 0 1000 32" preserveAspectRatio="none" aria-hidden="true"><rect class="picture" width="15.7" height="32"/></svg></dd>
+      </dl>
+      <figcaption>The same five seconds of video, drawn to scale. Yellow is the picture, grey is filler. Both files decode to exactly the same 300 pictures.</figcaption>
+    </figure>
+
+    <h2>What it changed</h2>
+    <p>I streamed the ball to Chrome before and after, over a simulated 50 Mbit/s link that stalls for 150 ms every 7 seconds, as Wi-Fi can. One run each:</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Measurements before and after">
+      <table>
+        <thead><tr><th scope="col">1080p test picture</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Network, Mbit/s</th><td>23.4</td><td>0.48</td></tr>
+          <tr><th scope="row">Packets per second</th><td>2,572</td><td>168</td></tr>
+          <tr><th scope="row">CPU of the network program, one core</th><td>7.1%</td><td>1.4%</td></tr>
+          <tr><th scope="row">Lost packets asked for again</th><td>60</td><td>6</td></tr>
+          <tr><th scope="row">Full pictures sent</th><td>14</td><td>4</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A ball on black is the best case. A terminal full of changing text shrank only by a factor of 1.8, because that data was mostly real. On a 6 Mbit/s link with sudden motion, four runs each showed no clear difference. And when I mirrored my own desktop at 2560x1080 to another device, it averaged 5.9 Mbit/s over 55 seconds, with 3.8% of a core for the network program and 6.6% for the encoder.</p>
+    <p>The filler comes from the driver, so this fix is for AMD only. My only test laptop has AMD graphics, so I left the settings for Intel alone.</p>
+
+    <h2>What did not work</h2>
+    <p>I also tried to stop the encoder from spending data on quality nobody sees, by setting a lower limit for its compression. A strict limit left text blurry, and a loose one used more data on terminal text than no limit at all. I removed it.</p>
+
+    <h2>The app was 16 MB, and 48 KB of it was mine</h2>
+    <p>The window with the Start button was the largest of the three programs in the download. I had built it with GPUI, which draws everything itself and so brings its own renderer and text engine. Smaller build settings got it from 16.0 to 13.6 MB. The code I had written was 48 KB of that.</p>
+    <p>Most Linux desktops already have a toolkit installed. I rewrote the window with the system's GTK 4, and the app is now 0.46 MB. All three programs together went from 22.8 to 7.1 MB, and the download from 10.0 to 3.4 MB.</p>
+    <p>The price is a dependency. GNOME includes GTK 4, but on KDE, Sway or Hyprland you may have to install one package. I have not tried the new window on those desktops yet.</p>
+
+    <h2>What is left</h2>
+    <p>The network program is 6.2 MB, and now the largest part. About 0.8 MB of it is a second cryptography library that one dependency brings along. A newer version of it does without, and I will drop the library when everything in between supports that version.</p>
+    <p>All of this is in version 0.4.0. <a href="/#install">Install it</a>, or read <a href="https://github.com/rahulsushilsharma/heliograph/blob/main/encoder/src/main.rs">the encoder's source</a>. If you have Intel graphics or KDE, a <a href="https://github.com/rahulsushilsharma/heliograph/issues">report of how it runs</a> would help.</p>
+  </article>
+</main>
+
+<footer class="wrap">
+  <p>A heliograph sends messages with a mirror and sunlight. This one sends your screen.</p>
+  <p>Made by <a href="https://rahulsharma.app">Rahul Sharma</a>. <a href="https://github.com/rahulsushilsharma/heliograph/issues">Report a problem</a></p>
+</footer>
+</body>
+</html>

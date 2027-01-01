@@ -28,6 +28,7 @@
   <nav aria-label="Main">
     <a href="#install">Install</a>
     <a href="#security">Security</a>
+    <a href="/padding">Article</a>
     <a href="https://github.com/rahulsushilsharma/heliograph">GitHub</a>
   </nav>
 </header>
@@ -85,6 +86,7 @@
     <h2 id="does-title">What it does</h2>
     <dl>
       <div><dt>Follows your Wi-Fi</dt><dd>The picture quality adapts to the speed of the network. On a slow one it skips frames instead of falling behind, and it reconnects by itself.</dd></div>
+      <div><dt>Sends only the picture</dt><dd>A picture that hardly changes needs hardly any data. <a href="/padding">How a test stream went from 23 to 0.5 Mbit/s</a></dd></div>
       <div><dt>Keeps text sharp</dt><dd>As soon as the picture stands still, it is sent again in better quality.</dd></div>
       <div><dt>Up to 60 frames per second</dt><dd>H.264 video, encoded on the GPU, or on the CPU if the GPU cannot.</dd></div>
       <div><dt>Mouse, keyboard and touch</dt><dd>In full screen, Chrome and Edge also send Alt+Tab and the Windows key to the laptop.</dd></div>
@@ -98,6 +100,7 @@
       <div>
         <h2 id="install-title">Install</h2>
         <p>The first command installs GStreamer parts that capture and encode the screen. The rest downloads Heliograph and opens it.</p>
+        <p>The app uses GTK 4, which GNOME brings along. On other desktops, also install <code>libgtk-4-1</code>, or <code>gtk4</code> on Fedora and Arch Linux.</p>
         <p>To see which desktops work, add it to the app list, or build it yourself, follow the <a href="https://github.com/rahulsushilsharma/heliograph#requirements">README</a>.</p>
       </div>
       <div class="code">
