@@ -1,0 +1,3 @@
+# Also read by `app/`. Packs the table of addresses to fix at start, which took 0.9 MB. Needs glibc 2.36.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-Clink-arg=-Wl,-z,pack-relative-relocs"]

@@ -626,6 +626,8 @@ fn sentence(message: &str) -> String {
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         // One file per weight: GPUI draws a variable font only in its default weight.
+        // They hold only Latin letters and the signs used here, or they would be five times larger. The
+        // system's fonts draw the rest. Made with `pyftsubset --no-hinting --unicodes=...`.
         let fonts = [
             &include_bytes!("../fonts/Geist-Regular.ttf")[..],
             &include_bytes!("../fonts/Geist-SemiBold.ttf")[..],
