@@ -139,6 +139,11 @@ fn main() -> Result<()> {
     if codec.gpu && is_amd(&pipeline) {
         let encoder = pipeline.by_name("encoder").ok_or("no encoder")?;
         encoder.set_property("target-usage", 1u32);
+        // At a constant rate, AMD's driver fills up every frame to the full bitrate, and all of
+        // that was encrypted and sent: 98% of the data for a simple picture. At 100% of the
+        // maximum, a variable rate gives the same pictures without the filling.
+        encoder.set_property_from_str("rate-control", "vbr");
+        encoder.set_property("target-percentage", 100u32);
     }
 
     let gate = Arc::new(Gate::default());

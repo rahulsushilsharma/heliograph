@@ -10,9 +10,13 @@ struct Encoder {
 
 impl Encoder {
     fn start() -> Self {
+        Self::show("snow")
+    }
+
+    fn show(pattern: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_heliograph-encoder"))
             .args(std::env::var_os("GPU").is_none().then_some("software"))
-            .args(["test", "640x360", "snow"])
+            .args(["test", "640x360", pattern])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -103,6 +107,14 @@ fn obeys_commands_while_streaming() {
     let (_, restored) = encoder.keyframe();
     assert_eq!(restored.len(), native.len());
     assert_ne!(restored, small);
+}
+
+#[test]
+fn sends_no_filling_for_a_simple_picture() {
+    let mut encoder = Encoder::show("ball");
+    for _ in 0..30 {
+        assert!(nal(&encoder.frame(), 12).is_none());
+    }
 }
 
 #[test]
