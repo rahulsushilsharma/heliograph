@@ -6,16 +6,5 @@ license = "MIT"
 
 [dependencies]
 async-channel = "2"
-# Before 1.0, any GPUI release may break the build. Update both together.
-gpui = { version = "=0.3.0", default-features = false, features = ["wayland"] }
-gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
-
-[workspace]
-
-[profile.release]
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true
-opt-level = "z"

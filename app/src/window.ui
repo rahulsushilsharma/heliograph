@@ -1,0 +1,470 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.12"/>
+  <object class="GtkWindow" id="window">
+    <property name="title">Heliograph</property>
+    <property name="default-width">440</property>
+    <property name="default-height">700</property>
+    <property name="width-request">380</property>
+    <property name="height-request">400</property>
+    <property name="titlebar">
+      <object class="GtkHeaderBar">
+        <property name="decoration-layout">:minimize,close</property>
+      </object>
+    </property>
+    <property name="child">
+      <object class="GtkScrolledWindow">
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="GtkStack" id="screens">
+            <property name="vhomogeneous">0</property>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">start</property>
+                <property name="child">
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">12</property>
+                    <style><class name="screen"/></style>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label">Share your screen</property>
+                        <property name="accessible-role">heading</property>
+                        <property name="xalign">0</property>
+                        <style><class name="title-1"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label">Any device with a browser on this network can become a screen for this laptop.</property>
+                        <property name="wrap">1</property>
+                        <property name="xalign">0</property>
+                        <style><class name="muted"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="error">
+                        <property name="visible">0</property>
+                        <property name="accessible-role">alert</property>
+                        <property name="wrap">1</property>
+                        <property name="wrap-mode">word-char</property>
+                        <property name="xalign">0</property>
+                        <style><class name="callout"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">10</property>
+                        <style><class name="box"/></style>
+                        <child>
+                          <object class="GtkCheckButton" id="mirror">
+                            <property name="active">1</property>
+                            <accessibility>
+                              <relation name="labelled-by">mirror-label</relation>
+                              <relation name="described-by">mirror-detail</relation>
+                            </accessibility>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel" id="mirror-label">
+                                    <property name="label">Mirror a monitor</property>
+                                    <property name="xalign">0</property>
+                                    <style><class name="strong"/></style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="mirror-detail">
+                                    <property name="label">The other device shows what you see here.</property>
+                                    <property name="wrap">1</property>
+                                    <property name="xalign">0</property>
+                                    <style><class name="detail"/></style>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkCheckButton" id="extend">
+                            <property name="group">mirror</property>
+                            <accessibility>
+                              <relation name="labelled-by">extend-label</relation>
+                              <relation name="described-by">extend-detail</relation>
+                            </accessibility>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel" id="extend-label">
+                                    <property name="label">Add a display</property>
+                                    <property name="xalign">0</property>
+                                    <style><class name="strong"/></style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="extend-detail">
+                                    <property name="label">The other device becomes extra space, 1920 × 1080.</property>
+                                    <property name="wrap">1</property>
+                                    <property name="xalign">0</property>
+                                    <style><class name="detail"/></style>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="start">
+                        <property name="label">Start sharing</property>
+                        <style><class name="accent"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkExpander" id="advanced">
+                        <property name="label">Advanced</property>
+                        <property name="child">
+                          <object class="GtkGrid">
+                            <property name="row-spacing">14</property>
+                            <property name="column-spacing">12</property>
+                            <style><class name="box"/></style>
+                            <child>
+                              <object class="GtkLabel" id="software-label">
+                                <property name="label">&lt;b&gt;Encode on the CPU&lt;/b&gt;&#10;&lt;span size="small" alpha="75%"&gt;For when the graphics driver misbehaves.&lt;/span&gt;</property>
+                                <property name="use-markup">1</property>
+                                <property name="wrap">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="xalign">0</property>
+                                <layout><property name="column">0</property><property name="row">0</property></layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkSwitch" id="software">
+                                <property name="valign">center</property>
+                                <property name="halign">end</property>
+                                <accessibility><relation name="labelled-by">software-label</relation></accessibility>
+                                <layout><property name="column">1</property><property name="row">0</property></layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="clipboard-label">
+                                <property name="label">&lt;b&gt;Share the clipboard&lt;/b&gt;&#10;&lt;span size="small" alpha="75%"&gt;Text you copy reaches both devices.&lt;/span&gt;</property>
+                                <property name="use-markup">1</property>
+                                <property name="wrap">1</property>
+                                <property name="xalign">0</property>
+                                <layout><property name="column">0</property><property name="row">1</property></layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkSwitch" id="clipboard">
+                                <property name="active">1</property>
+                                <property name="valign">center</property>
+                                <property name="halign">end</property>
+                                <accessibility><relation name="labelled-by">clipboard-label</relation></accessibility>
+                                <layout><property name="column">1</property><property name="row">1</property></layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="no-pairing-label">
+                                <property name="label">&lt;b&gt;No pairing code&lt;/b&gt;&#10;&lt;span size="small" alpha="75%"&gt;Lets everyone on the network in.&lt;/span&gt;</property>
+                                <property name="use-markup">1</property>
+                                <property name="wrap">1</property>
+                                <property name="xalign">0</property>
+                                <layout><property name="column">0</property><property name="row">2</property></layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkSwitch" id="no-pairing">
+                                <property name="valign">center</property>
+                                <property name="halign">end</property>
+                                <accessibility><relation name="labelled-by">no-pairing-label</relation></accessibility>
+                                <layout><property name="column">1</property><property name="row">2</property></layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="port-label">
+                                <property name="label">&lt;b&gt;Port&lt;/b&gt;&#10;&lt;span size="small" alpha="75%"&gt;Change it if another program uses it.&lt;/span&gt;</property>
+                                <property name="use-markup">1</property>
+                                <property name="wrap">1</property>
+                                <property name="xalign">0</property>
+                                <layout><property name="column">0</property><property name="row">3</property></layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkSpinButton" id="port">
+                                <property name="numeric">1</property>
+                                <property name="adjustment">
+                                  <object class="GtkAdjustment">
+                                    <!-- Lower ports are only for the system. -->
+                                    <property name="lower">1024</property>
+                                    <property name="upper">65535</property>
+                                    <property name="value">8471</property>
+                                    <property name="step-increment">1</property>
+                                  </object>
+                                </property>
+                                <accessibility><relation name="labelled-by">port-label</relation></accessibility>
+                                <layout><property name="column">1</property><property name="row">3</property></layout>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="visible" bind-source="no-pairing" bind-property="active" bind-flags="sync-create"/>
+                        <property name="label">Pairing is off. Anyone on this network can see this screen, and control the laptop if you allow remote interaction.</property>
+                        <property name="accessible-role">alert</property>
+                        <property name="wrap">1</property>
+                        <property name="xalign">0</property>
+                        <style><class name="callout"/></style>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">waiting</property>
+                <property name="child">
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">12</property>
+                    <style><class name="screen"/></style>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">10</property>
+                        <style><class name="box"/></style>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">Approve it in your desktop's dialog</property>
+                            <property name="accessible-role">heading</property>
+                            <property name="wrap">1</property>
+                            <property name="xalign">0</property>
+                            <style><class name="title-2"/></style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">1. Pick the monitor, if it asks for one.</property>
+                            <property name="wrap">1</property>
+                            <property name="xalign">0</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">2. Allow remote control. On GNOME, switch on Allow Remote Interaction. Without it, the other device can only watch.</property>
+                            <property name="wrap">1</property>
+                            <property name="xalign">0</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">3. Click Share.</property>
+                            <property name="xalign">0</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="cancel">
+                        <property name="label">Cancel</property>
+                        <style><class name="ink"/></style>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">live</property>
+                <property name="child">
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">12</property>
+                    <style><class name="screen"/></style>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">8</property>
+                        <style><class name="hero"/></style>
+                        <child>
+                          <object class="GtkLabel" id="status">
+                            <property name="accessible-role">status</property>
+                            <property name="xalign">0</property>
+                            <style><class name="gold"/></style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="address">
+                            <property name="wrap">1</property>
+                            <property name="wrap-mode">char</property>
+                            <property name="xalign">0</property>
+                            <style><class name="address"/></style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">Open this address on a device in the same network.</property>
+                            <property name="wrap">1</property>
+                            <property name="xalign">0</property>
+                            <style><class name="soft"/></style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="spacing">8</property>
+                            <child>
+                              <object class="GtkButton" id="stop">
+                                <property name="label">Stop sharing</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="copy">
+                                <property name="label">Copy address</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="visible" bind-source="no-pairing" bind-property="active" bind-flags="sync-create"/>
+                        <property name="label">Pairing is off. Anyone on this network can see this screen, and control the laptop if you allow remote interaction.</property>
+                        <property name="accessible-role">alert</property>
+                        <property name="wrap">1</property>
+                        <property name="xalign">0</property>
+                        <style><class name="callout"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="view-only">
+                        <property name="visible">0</property>
+                        <property name="label">View only: the desktop gave no mouse and keyboard access. On GNOME and KDE, stop, start again, and allow remote control in the dialog.</property>
+                        <property name="accessible-role">alert</property>
+                        <property name="wrap">1</property>
+                        <property name="xalign">0</property>
+                        <style><class name="callout"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="spacing">12</property>
+                        <style><class name="box"/></style>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="visible" bind-source="no-pairing" bind-property="active" bind-flags="sync-create|invert-boolean"/>
+                            <property name="orientation">vertical</property>
+                            <property name="valign">center</property>
+                            <property name="hexpand">1</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label">Pairing code</property>
+                                <property name="xalign">0</property>
+                                <style><class name="muted"/></style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="code">
+                                <property name="xalign">0</property>
+                                <style><class name="code"/></style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label">Works once, then a new one appears.</property>
+                                <property name="wrap">1</property>
+                                <property name="xalign">0</property>
+                                <style><class name="detail"/></style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="visible" bind-source="no-pairing" bind-property="active" bind-flags="sync-create"/>
+                            <property name="label">Scan to open the address. No code is needed.</property>
+                            <property name="hexpand">1</property>
+                            <property name="wrap">1</property>
+                            <property name="xalign">0</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkPicture" id="qr">
+                            <property name="alternative-text">QR code with the address</property>
+                            <property name="width-request">148</property>
+                            <property name="height-request">148</property>
+                            <property name="halign">end</property>
+                            <property name="valign">center</property>
+                            <style><class name="qr"/></style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">10</property>
+                        <style><class name="box"/></style>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">The browser will show a warning</property>
+                            <property name="wrap">1</property>
+                            <property name="xalign">0</property>
+                            <style><class name="strong"/></style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">The certificate comes from this laptop. Before you accept it, check that the browser shows this SHA-256 fingerprint:</property>
+                            <property name="wrap">1</property>
+                            <property name="xalign">0</property>
+                            <style><class name="muted"/></style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="fingerprint">
+                            <property name="wrap">1</property>
+                            <property name="wrap-mode">char</property>
+                            <property name="xalign">0</property>
+                            <style><class name="fingerprint"/></style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label">Closing this window also stops sharing.</property>
+                        <style><class name="detail"/></style>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">stopping</property>
+                <property name="child">
+                  <object class="GtkLabel">
+                    <property name="label">Stopping…</property>
+                    <property name="valign">start</property>
+                    <property name="xalign">0</property>
+                    <style><class name="screen"/><class name="muted"/></style>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </property>
+  </object>
+</interface>

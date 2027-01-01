@@ -46,6 +46,8 @@ sudo dnf install --allowerasing pipewire-gstreamer gstreamer1-plugins-base gstre
 sudo pacman -S gst-plugin-pipewire gst-plugins-base gst-plugins-bad gst-plugin-va
 ```
 
+The desktop app uses GTK 4, which GNOME brings along. On other desktops, install it: `libgtk-4-1` on Ubuntu, Mint and Debian, `gtk4` on Fedora and Arch Linux.
+
 Without a GPU that can encode H.264 through VA-API, Heliograph uses the CPU. NVIDIA cards and a standard Fedora are such cases.
 
 ## Download
@@ -82,11 +84,11 @@ This builds two programs that must stay in the same folder. `heliograph` talks t
 
 ### Desktop app
 
-The app in `app/` is a window around the same program, so you need no terminal. It is optional and built on its own, because its [GPUI](https://gpui.rs) toolkit is large:
+The app in `app/` is a window around the same program, so you need no terminal. It is optional, and needs the GTK 4 headers:
 
 ```sh
-sudo apt install libfontconfig-dev libwayland-dev libxkbcommon-dev
-cd app && cargo build --release && cd ..
+sudo apt install libgtk-4-dev
+cargo build --release --workspace
 ```
 
 This puts `heliograph-app` next to the other two programs. To add it to the app list:
@@ -153,4 +155,4 @@ cd app && cargo test                         # the desktop app
 
 ## License
 
-[MIT](LICENSE). The Geist fonts in `app/fonts` are under the [SIL Open Font License](app/fonts/OFL.txt).
+[MIT](LICENSE).

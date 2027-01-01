@@ -1,0 +1,14 @@
+@define-color bg #F2EBDD;
+@define-color surface #FBF8F2;
+@define-color text #1C2841;
+@define-color muted #6B6558;
+@define-color line #E4DACA;
+@define-color accent #2F4A3A;
+@define-color on_accent #F2EBDD;
+@define-color warn #8A5A2B;
+@define-color warn_soft #F4E7D3;
+@define-color hero #1C2841;
+@define-color hero_pill #26355A;
+@define-color on_hero #F2EBDD;
+@define-color on_hero_muted #A9B0C2;
+@define-color on_hero_gold #D7B48E;

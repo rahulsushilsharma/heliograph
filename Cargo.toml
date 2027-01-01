@@ -1,7 +1,5 @@
 [workspace]
-members = ["encoder"]
-# GPUI needs ashpd without tokio, and one build cannot have both.
-exclude = ["app"]
+members = ["app", "encoder"]
 default-members = [".", "encoder"]
 
 [package]
