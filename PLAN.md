@@ -11,7 +11,7 @@
 6. **Input.** *(Instant local cursor on GNOME built 2026-12-31.)* System shortcuts in fullscreen, Ctrl/Cmd swap, on-screen and non-English keyboards, right click, two-finger scroll, pinch zoom.
 7. **Connecting.** Tailscale mode for different networks, devices remembered after a restart, QR code, finding hosts on the LAN.
 8. **Always on.** Start at login, prevent sleep, wake the display, Wake-on-LAN.
-9. **App.** *(Control window built 2026-12-27.)* `start`, `stop` and `status` commands, translations, copyable diagnostics, a `.deb` package, update checks.
+9. **App.** *(Control window built 2026-12-27, `.deb` package 2027-01-01.)* `start`, `stop` and `status` commands, translations, copyable diagnostics, update checks.
 10. **Hard Linux extras.** *(KDE Plasma, and view only on Sway and Hyprland, built 2026-12-27.)* Unlocking a locked GNOME session, HDR10, mouse and keyboard on Sway and Hyprland, NVIDIA, ARM64, H.265, 120 fps. Most of these need hardware or desktops beyond the current test laptop.
 
 ## Separate projects, not in this plan

@@ -30,7 +30,7 @@ Plasma 6.6 mirrors all monitors together as one picture if there are several.
 
 On GNOME with one monitor, you can unplug that monitor while you mirror it. The picture stays, and everything open moves along. Elsewhere, or with several monitors, unplugging the mirrored one ends the picture until you share again.
 
-Heliograph also needs a few GStreamer packages, which capture and encode the screen:
+Heliograph also needs a few GStreamer packages, which capture and encode the screen. The `.deb` package [below](#download) installs them by itself:
 
 ```sh
 # Ubuntu 26.04
@@ -51,6 +51,21 @@ The desktop app uses GTK 4, which GNOME brings along. On other desktops, install
 Without a GPU that can encode H.264 through VA-API, Heliograph uses the CPU. NVIDIA cards and a standard Fedora are such cases.
 
 ## Download
+
+### Ubuntu 24.04 or later, Linux Mint 22, Debian 13
+
+```sh
+curl -LO https://github.com/rahulsushilsharma/heliograph/releases/latest/download/heliograph-linux-x86_64.deb
+sudo apt install ./heliograph-linux-x86_64.deb
+```
+
+Then open Heliograph from the app list. It does not update by itself: run the same commands again for a new version. `sudo apt remove heliograph` removes it. If you added an older download to the app list before, delete it first, because it would still start instead:
+
+```sh
+rm -f ~/.local/bin/heliograph{,-encoder,-app} ~/.local/share/applications/heliograph.desktop
+```
+
+### Other distributions
 
 With the packages above installed:
 

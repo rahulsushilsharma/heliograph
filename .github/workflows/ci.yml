@@ -61,10 +61,43 @@ jobs:
           cp assets/icon.svg "$name/heliograph.svg"
           tar czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      - name: Package for Debian and Ubuntu
+        run: |
+          name=heliograph-linux-x86_64
+          install -Dt deb/usr/bin "$name"/heliograph "$name"/heliograph-encoder "$name"/heliograph-app
+          install -Dm644 -t deb/usr/share/applications "$name/heliograph.desktop"
+          install -Dm644 -t deb/usr/share/icons/hicolor/scalable/apps "$name/heliograph.svg"
+          install -Dm644 LICENSE deb/usr/share/doc/heliograph/copyright
+          # Finds the packages of the linked libraries, and only runs next to such a file.
+          mkdir debian deb/DEBIAN
+          printf 'Source: heliograph\n\nPackage: heliograph\nArchitecture: amd64\n' > debian/control
+          libraries=$(dpkg-shlibdeps -O deb/usr/bin/* | sed 's/^shlibs:Depends=//')
+          # Ubuntu 26.04 moved the GPU encoder to plugins-extra, which older systems do not have.
+          cat > deb/DEBIAN/control <<END
+          Package: heliograph
+          Version: $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "heliograph").version')
+          Architecture: amd64
+          Maintainer: Rahul Sharma <rahulsushilsharma@users.noreply.github.com>
+          Homepage: https://heliograph.rahulsharma.app
+          Section: net
+          Priority: optional
+          Installed-Size: $(du -sk deb/usr | cut -f1)
+          Depends: $libraries, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-bad
+          Recommends: gstreamer1.0-plugins-extra
+          Description: Use any browser as a wireless screen for your laptop
+           Mirrors the screen or adds a display on any device with a browser, over your
+           own network, and lets you control the laptop from there.
+          END
+          dpkg-deb --root-owner-group --build deb "$name.deb"
+          dpkg-deb --info "$name.deb"
+          dpkg-deb --contents "$name.deb"
+          sha256sum "$name.deb" > "$name.deb.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: heliograph-linux-x86_64
-          path: heliograph-linux-x86_64.tar.gz*
+          path: |
+            heliograph-linux-x86_64.tar.gz*
+            heliograph-linux-x86_64.deb*
           if-no-files-found: error
 
   # Runs the packaged programs on other distributions, with the packages the README names.
@@ -107,9 +140,38 @@ jobs:
           echo "$bytes bytes of video"
           test "$bytes" -gt 1000
 
+  # Installs the package where nothing of what it needs is there yet.
+  deb:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "ubuntu:26.04", "debian:13"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: heliograph-linux-x86_64
+      - run: apt-get update && apt-get install -y ./heliograph-linux-x86_64.deb
+      - name: Run the programs
+        shell: bash
+        run: |
+          if ldd /usr/bin/heliograph* | grep 'not found'; then exit 1; fi
+          (sleep 2) | heliograph --control --test-pattern | tee events
+          grep '^code ' events
+          timeout 10 heliograph-encoder pipewire 99 1 > log 2>&1 || true
+          cat log
+          if grep 'no element' log; then exit 1; fi
+          bytes=$( (for i in 1 2 3 4; do echo frame; sleep 0.5; done) | heliograph-encoder software test 640x360 ball | wc -c)
+          echo "$bytes bytes of video"
+          test "$bytes" -gt 1000
+      - run: apt-get remove -y heliograph && test ! -e /usr/bin/heliograph
+
   release:
     if: github.ref_type == 'tag'
-    needs: [lint, test, build, distros]
+    needs: [lint, test, build, distros, deb]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -118,7 +180,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: heliograph-linux-x86_64
-      - run: gh release create "$GITHUB_REF_NAME" heliograph-linux-x86_64.tar.gz* --verify-tag --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" heliograph-linux-x86_64.* --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
